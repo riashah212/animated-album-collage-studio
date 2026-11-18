@@ -6,9 +6,13 @@ import { useState, useEffect, useRef } from "react";
 import seed from "./seed.json";
 import { art, type Album } from "./wall";
 import "./wall.css";
+import { matches } from "./music";
 
 function Studio() {
   const [albums, change] = useState<Album[]>(seed.slice(0, 15));
+  const [q, query] = useState("");
+  const results = q ? matches(q, [], []) : albums;
+
   return (
     <>
       {" "}
@@ -30,6 +34,27 @@ function Studio() {
             />
           ))}
         </div>
+        <input
+          placeholder="Search artists or albums"
+          value={q}
+          onChange={(e) => query(e.target.value)}
+        />
+        {results.map((a) => {
+          const added = albums.some((b) => a.id === b.id);
+          return (
+            <button
+              key={a.id}
+              aria-label={(added ? "Remove " : "Add ") + a.title}
+              onClick={() =>
+                change(
+                  added ? albums.filter((b) => b.id !== a.id) : [...albums, a],
+                )
+              }
+            >
+              {a.title} — {a.artist}
+            </button>
+          );
+        })}
       </div>
     </>
   );
