@@ -6,12 +6,41 @@ import { useState, useEffect, useRef } from "react";
 import seed from "./seed.json";
 import { art, type Album } from "./wall";
 import "./wall.css";
-import { matches } from "./music";
+import { matches, search } from "./music";
 
 function Studio() {
   const [albums, change] = useState<Album[]>(seed.slice(0, 15));
   const [q, query] = useState("");
-  const results = q ? matches(q, [], []) : albums;
+  const [remote, setRemote] = useState<Album[]>([]);
+  const [error, report] = useState("");
+  useEffect(() => {
+    setRemote([]);
+    report("");
+    if (!q.trim()) return;
+    const c = new AbortController();
+    const timer = setTimeout(
+      () =>
+        search(q, false, c.signal)
+          .then((rows) => {
+            if (!c.signal.aborted) setRemote(rows);
+          })
+          .catch(() => {
+            if (!c.signal.aborted) report("Showing local results only");
+          }),
+      300,
+    );
+    return () => {
+      clearTimeout(timer);
+      c.abort();
+    };
+  }, [q]);
+  const results = q
+    ? [
+        ...new Map(
+          [...matches(q, [], []), ...remote].map((a) => [a.id, a]),
+        ).values(),
+      ]
+    : albums;
 
   return (
     <>
@@ -34,6 +63,7 @@ function Studio() {
             />
           ))}
         </div>
+        <p role="status">{error}</p>
         <input
           placeholder="Search artists or albums"
           value={q}
