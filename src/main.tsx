@@ -7,6 +7,7 @@ import seed from "./seed.json";
 import { art, type Album } from "./wall";
 import "./wall.css";
 import { matches, search } from "./music";
+import { Generate } from "./Generate";
 
 function Studio() {
   const [albums, change] = useState<Album[]>(seed.slice(0, 15));
@@ -63,6 +64,7 @@ function Studio() {
             />
           ))}
         </div>
+        <Generate albums={albums} cells={15} applyMix={change} />
         <p role="status">{error}</p>
         <input
           placeholder="Search artists or albums"
