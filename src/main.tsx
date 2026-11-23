@@ -8,6 +8,7 @@ import { art, type Album } from "./wall";
 import "./wall.css";
 import { matches, search } from "./music";
 import { Generate } from "./Generate";
+import { mount, prepare, effects, type Settings } from "./wall";
 
 function Studio() {
   const [albums, change] = useState<Album[]>(seed.slice(0, 15));
@@ -42,7 +43,26 @@ function Studio() {
         ).values(),
       ]
     : albums;
-
+  const defaults: Settings = {
+    effect: "Flipping covers",
+    displayMode: "auto",
+    cols: 5,
+    rows: 3,
+    speed: 10,
+    eco: false,
+    spotify: true,
+    sizing: "auto",
+  };
+  const [s, set] = useState(defaults);
+  const wall = useRef<HTMLDivElement>(null);
+  const [paused, pause] = useState(false);
+  useEffect(
+    () => mount(wall.current!, albums.map(prepare), s, paused),
+    [albums, s],
+  );
+  useEffect(() => {
+    wall.current?.dispatchEvent(new Event("playback"));
+  }, [paused]);
   return (
     <>
       {" "}
@@ -54,16 +74,15 @@ function Studio() {
         </div>
       </header>
       <div className="wrap">
-        <div className="grid grid-cols-5">
-          {albums.map((a) => (
-            <img
-              key={a.id}
-              className="w-full aspect-square object-cover"
-              src={art(a)}
-              alt={a.title}
-            />
-          ))}
-        </div>
+        <div
+          className="wall"
+          style={{ aspectRatio: "16/9", position: "relative" }}
+          ref={wall}
+          data-paused={paused}
+        />
+        <button onClick={() => pause(!paused)}>
+          {paused ? "Play" : "Pause"}
+        </button>
         <Generate albums={albums} cells={15} applyMix={change} />
         <p role="status">{error}</p>
         <input
