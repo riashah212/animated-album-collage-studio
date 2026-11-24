@@ -9,6 +9,7 @@ import "./wall.css";
 import { matches, search } from "./music";
 import { Generate } from "./Generate";
 import { mount, prepare, effects, type Settings } from "./wall";
+import { Direction, Layout } from "./Extras";
 
 function Studio() {
   const [albums, change] = useState<Album[]>(seed.slice(0, 15));
@@ -83,6 +84,36 @@ function Studio() {
         <button onClick={() => pause(!paused)}>
           {paused ? "Play" : "Pause"}
         </button>
+        <select
+          aria-label="Animation effect"
+          value={s.effect}
+          onChange={(e) =>
+            set({ ...s, effect: e.target.value as Settings["effect"] })
+          }
+        >
+          {effects.map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+        <Direction s={s} set={set} />
+        <label>
+          Speed
+          <input
+            type="range"
+            min="2"
+            max="30"
+            value={s.speed}
+            onChange={(e) => set({ ...s, speed: e.target.valueAsNumber })}
+          />
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={s.eco}
+            onChange={() => set({ ...s, eco: !s.eco })}
+          />
+          Battery saver
+        </label>
         <Generate albums={albums} cells={15} applyMix={change} />
         <p role="status">{error}</p>
         <input
