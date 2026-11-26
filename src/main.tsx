@@ -10,6 +10,8 @@ import { matches, search } from "./music";
 import { Generate } from "./Generate";
 import { mount, prepare, effects, type Settings } from "./wall";
 import { Direction, Layout } from "./Extras";
+import { useDisplay, suggestGrid } from "./display";
+import { DisplayControls } from "./DisplayControls";
 
 function Studio() {
   const [albums, change] = useState<Album[]>(seed.slice(0, 15));
@@ -64,6 +66,8 @@ function Studio() {
   useEffect(() => {
     wall.current?.dispatchEvent(new Event("playback"));
   }, [paused]);
+  const screen = useDisplay();
+  const target = s.displayMode === "custom" && s.target ? s.target : screen;
   return (
     <>
       {" "}
@@ -77,7 +81,10 @@ function Studio() {
       <div className="wrap">
         <div
           className="wall"
-          style={{ aspectRatio: "16/9", position: "relative" }}
+          style={{
+            aspectRatio: target.width / target.height,
+            position: "relative",
+          }}
           ref={wall}
           data-paused={paused}
         />
@@ -114,6 +121,20 @@ function Studio() {
           />
           Battery saver
         </label>
+        <DisplayControls
+          settings={s}
+          change={set}
+          screen={screen}
+          single={false}
+        />
+        <button
+          onClick={() =>
+            set({ ...s, ...suggestGrid(target.width, target.height) })
+          }
+        >
+          Match screen
+        </button>
+        <Layout s={s} set={set} />
         <Generate albums={albums} cells={15} applyMix={change} />
         <p role="status">{error}</p>
         <input
