@@ -135,7 +135,21 @@ function Studio() {
           Match screen
         </button>
         <Layout s={s} set={set} />
-        <Generate albums={albums} cells={15} applyMix={change} />
+        {(["cols", "rows"] as const).map((key) => (
+          <label key={key}>
+            {key}
+            <input
+              type="range"
+              min="1"
+              max="12"
+              value={s[key]}
+              onChange={(e) =>
+                set({ ...s, [key]: e.target.valueAsNumber, layout: undefined })
+              }
+            />
+          </label>
+        ))}
+        <Generate albums={albums} cells={s.cols * s.rows} applyMix={change} />
         <p role="status">{error}</p>
         <input
           placeholder="Search artists or albums"
