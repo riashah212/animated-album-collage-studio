@@ -12,6 +12,7 @@ import { mount, prepare, effects, type Settings } from "./wall";
 import { Direction, Layout } from "./Extras";
 import { useDisplay, suggestGrid } from "./display";
 import { DisplayControls } from "./DisplayControls";
+import { Arrange } from "./Arrange";
 
 function Studio() {
   const [albums, change] = useState<Album[]>(seed.slice(0, 15));
@@ -57,6 +58,7 @@ function Studio() {
     sizing: "auto",
   };
   const [s, set] = useState(defaults);
+  const [editing, edit] = useState(false);
   const wall = useRef<HTMLDivElement>(null);
   const [paused, pause] = useState(false);
   useEffect(
@@ -65,7 +67,7 @@ function Studio() {
   );
   useEffect(() => {
     wall.current?.dispatchEvent(new Event("playback"));
-  }, [paused]);
+  }, [paused, editing]);
   const screen = useDisplay();
   const target = s.displayMode === "custom" && s.target ? s.target : screen;
   return (
@@ -79,18 +81,37 @@ function Studio() {
         </div>
       </header>
       <div className="wrap">
-        <div
-          className="wall"
-          style={{
-            aspectRatio: target.width / target.height,
-            position: "relative",
-          }}
-          ref={wall}
-          data-paused={paused}
-        />
-        <button onClick={() => pause(!paused)}>
-          {paused ? "Play" : "Pause"}
+        <button onClick={() => edit(!editing)}>
+          {editing ? "Preview" : "Edit"}
         </button>
+        <Arrange
+          editing={editing}
+          wall={wall}
+          albums={albums}
+          chosen={[]}
+          files={() => {}}
+          settings={s}
+          apply={(items, layout) => {
+            change(items);
+            set({ ...s, layout });
+          }}
+        >
+          <div
+            className="wall"
+            style={{
+              aspectRatio: target.width / target.height,
+              position: "relative",
+            }}
+            ref={wall}
+            data-editing={editing}
+            data-paused={editing || paused}
+          />
+        </Arrange>
+        {!editing && (
+          <button onClick={() => pause(!paused)}>
+            {paused ? "Play" : "Pause"}
+          </button>
+        )}
         <select
           aria-label="Animation effect"
           value={s.effect}
