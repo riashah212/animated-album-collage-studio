@@ -13,6 +13,8 @@ import { Direction, Layout } from "./Extras";
 import { useDisplay, suggestGrid } from "./display";
 import { DisplayControls } from "./DisplayControls";
 import { Arrange } from "./Arrange";
+import { PhotoTools } from "./PhotoTools";
+import { importPhotos } from "./photos";
 
 function Studio() {
   const [albums, change] = useState<Album[]>(seed.slice(0, 15));
@@ -89,7 +91,17 @@ function Studio() {
           wall={wall}
           albums={albums}
           chosen={[]}
-          files={() => {}}
+          files={(files, index) =>
+            void importPhotos(files)
+              .then((rows) =>
+                change([
+                  ...albums.slice(0, index),
+                  ...rows,
+                  ...albums.slice(index),
+                ]),
+              )
+              .catch(() => report("Unable to import photos"))
+          }
           settings={s}
           apply={(items, layout) => {
             change(items);
@@ -170,6 +182,12 @@ function Studio() {
             />
           </label>
         ))}
+        <PhotoTools
+          hasItems={!!albums.length}
+          add={(items, replace) =>
+            change(replace ? items : [...albums, ...items])
+          }
+        />
         <Generate albums={albums} cells={s.cols * s.rows} applyMix={change} />
         <p role="status">{error}</p>
         <input
