@@ -15,40 +15,10 @@ import { DisplayControls } from "./DisplayControls";
 import { Arrange } from "./Arrange";
 import { PhotoTools } from "./PhotoTools";
 import { importPhotos } from "./photos";
+import { Library } from "./Library";
 
 function Studio() {
   const [albums, change] = useState<Album[]>(seed.slice(0, 15));
-  const [q, query] = useState("");
-  const [remote, setRemote] = useState<Album[]>([]);
-  const [error, report] = useState("");
-  useEffect(() => {
-    setRemote([]);
-    report("");
-    if (!q.trim()) return;
-    const c = new AbortController();
-    const timer = setTimeout(
-      () =>
-        search(q, false, c.signal)
-          .then((rows) => {
-            if (!c.signal.aborted) setRemote(rows);
-          })
-          .catch(() => {
-            if (!c.signal.aborted) report("Showing local results only");
-          }),
-      300,
-    );
-    return () => {
-      clearTimeout(timer);
-      c.abort();
-    };
-  }, [q]);
-  const results = q
-    ? [
-        ...new Map(
-          [...matches(q, [], []), ...remote].map((a) => [a.id, a]),
-        ).values(),
-      ]
-    : albums;
   const defaults: Settings = {
     effect: "Flipping covers",
     displayMode: "auto",
@@ -72,6 +42,7 @@ function Studio() {
   }, [paused, editing]);
   const screen = useDisplay();
   const target = s.displayMode === "custom" && s.target ? s.target : screen;
+  const [error, report] = useState("");
   return (
     <>
       {" "}
@@ -182,35 +153,18 @@ function Studio() {
             />
           </label>
         ))}
-        <PhotoTools
-          hasItems={!!albums.length}
-          add={(items, replace) =>
-            change(replace ? items : [...albums, ...items])
-          }
-        />
-        <Generate albums={albums} cells={s.cols * s.rows} applyMix={change} />
         <p role="status">{error}</p>
-        <input
-          placeholder="Search artists or albums"
-          value={q}
-          onChange={(e) => query(e.target.value)}
+        <Library
+          editing={editing}
+          albums={albums}
+          change={change}
+          retryArt={0}
+          cells={s.cols * s.rows}
+          applyMix={(items, layout, uniqueMix) => {
+            change(items);
+            set({ ...s, layout, uniqueMix });
+          }}
         />
-        {results.map((a) => {
-          const added = albums.some((b) => a.id === b.id);
-          return (
-            <button
-              key={a.id}
-              aria-label={(added ? "Remove " : "Add ") + a.title}
-              onClick={() =>
-                change(
-                  added ? albums.filter((b) => b.id !== a.id) : [...albums, a],
-                )
-              }
-            >
-              {a.title} — {a.artist}
-            </button>
-          );
-        })}
       </div>
     </>
   );
