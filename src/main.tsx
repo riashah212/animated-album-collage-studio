@@ -16,6 +16,8 @@ import { Arrange } from "./Arrange";
 import { PhotoTools } from "./PhotoTools";
 import { importPhotos } from "./photos";
 import { Library } from "./Library";
+import { Theme } from "./Theme";
+import { ImageEditor } from "./Design";
 
 function Studio() {
   const [albums, change] = useState<Album[]>(seed.slice(0, 15));
@@ -43,6 +45,7 @@ function Studio() {
   const screen = useDisplay();
   const target = s.displayMode === "custom" && s.target ? s.target : screen;
   const [error, report] = useState("");
+  const [item, select] = useState<Album>();
   return (
     <>
       {" "}
@@ -54,6 +57,7 @@ function Studio() {
         </div>
       </header>
       <div className="wrap">
+        <Theme />
         <button onClick={() => edit(!editing)}>
           {editing ? "Preview" : "Edit"}
         </button>
@@ -86,6 +90,14 @@ function Studio() {
               position: "relative",
             }}
             ref={wall}
+            onClick={(e) => {
+              if (editing) {
+                const i = (e.target as Element).closest<HTMLElement>(
+                  "[data-album]",
+                )?.dataset.album;
+                if (i) select(albums[Number(i)]);
+              }
+            }}
             data-editing={editing}
             data-paused={editing || paused}
           />
@@ -165,6 +177,27 @@ function Studio() {
             set({ ...s, layout, uniqueMix });
           }}
         />
+        {item && (
+          <ImageEditor
+            item={item}
+            items={albums}
+            sizing={s.sizing}
+            ratio={(target.width * s.rows) / (target.height * s.cols)}
+            close={() => select(undefined)}
+            remove={() => {
+              change(albums.filter((a) => a !== item));
+              select(undefined);
+            }}
+            save={(updated) => {
+              change(albums.map((a) => (a === item ? updated : a)));
+              select(undefined);
+            }}
+            replace={(next) => {
+              change(albums.map((a) => (a === item ? next : a)));
+              select(undefined);
+            }}
+          />
+        )}
       </div>
     </>
   );
