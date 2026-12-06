@@ -39,6 +39,7 @@ import {
   type Album,
   type Settings,
 } from "./wall";
+import { download } from "./export";
 const defaults: Settings = {
   effect: "Flipping covers",
   displayMode: "auto",
@@ -207,6 +208,19 @@ function App({ initial }: { initial: ReturnType<typeof restore> }) {
         : { ...s, ...grid },
     [s, single, grid],
   );
+  async function save() {
+    try {
+      notify(await download(albums, display, setProgress));
+    } catch (error) {
+      notify(
+        error instanceof Error && error.message === "Photo unavailable"
+          ? "A saved photo is missing. Replace it before exporting."
+          : "Export failed. Try a smaller collection.",
+      );
+    } finally {
+      setProgress("");
+    }
+  }
   const [retryArt, reloadArt] = useState(0);
   const wall = useRef<HTMLDivElement>(null);
   useEffect(
@@ -490,6 +504,17 @@ function App({ initial }: { initial: ReturnType<typeof restore> }) {
                 Turn album covers, photos and GIFs into wallpapers and videos.
               </p>
             </div>
+          </div>
+          <div className="download-actions">
+            <button
+              title="Download as index.html for Plash. If your browser adds a number, rename the file to index.html before importing."
+              className="export flex items-center gap-2"
+              disabled={!albums.length || !!progress}
+              onClick={save}
+            >
+              <Download size={17} />
+              {progress || "Export HTML"}
+            </button>
           </div>
           <Theme />
         </div>

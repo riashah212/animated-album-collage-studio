@@ -42,6 +42,50 @@ test("projects, history, group selection", async ({ page }) => {
   await b("Undo").click();
   await expect(page.locator(".row")).toHaveCount(18);
 });
+test("drop a file, set direction, smart layout and export HTML", async ({
+  page,
+}, info) => {
+  const tiles = page.locator(".arrange [data-slot]");
+  const transfer = await page.evaluateHandle(async () => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 30;
+    const blob = await new Promise<Blob>((resolve) =>
+      c.toBlob((b) => resolve(b!)),
+    );
+    const dt = new DataTransfer();
+    dt.items.add(new File([blob], "drop.png", { type: "image/png" }));
+    return dt;
+  });
+  await tiles.nth(2).dispatchEvent("drop", { dataTransfer: transfer });
+  await expect(tiles.nth(2)).toHaveAttribute("title", /drop/);
+  await tiles.nth(2).click();
+  await expect(page.getByText("Lock tile", { exact: true })).toHaveCount(0);
+  await page
+    .getByText("Cancel", { exact: true })
+    .filter({ visible: true })
+    .click();
+  await page.getByLabel("Increase rows").click();
+  await page.getByLabel("Increase rows").click();
+
+  await page.getByLabel("Layout", { exact: true }).selectOption("smart");
+  await page.getByLabel("Animation direction").selectOption("Right");
+  await expect(page.getByLabel("Text overlay")).toHaveCount(0);
+  await page.getByLabel("Animation effect").selectOption("Drifting rows");
+  await expect(tiles).toHaveCount(19);
+  await expect(page.locator(".caption")).toHaveCount(0);
+  await page.route("http://127.0.0.1:49372/**", (r) => r.abort());
+  const wait = page.waitForEvent("download");
+  await page.getByText("Export HTML").click();
+  const path = info.outputPath("index.html");
+  await (await wait).saveAs(path);
+  await page.goto(pathToFileURL(path).href);
+  await expect(page.locator(".caption")).toHaveCount(0);
+  await expect(page.locator("[data-slot]")).toHaveCount(19);
+  await expect(page.locator("[data-locked]")).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => document.getAnimations().length))
+    .toBeGreaterThan(0);
+});
 test("saved photo and transform survive clear, reload and project load", async ({
   page,
 }) => {
