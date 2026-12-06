@@ -6,6 +6,34 @@ test.beforeEach(async ({ page }) => {
   await page.route("https://coverartarchive.org/**", (r) => r.abort());
   await page.route("http://127.0.0.1:49372/**", (r) => r.abort());
 });
+test("exactly full grid stays unique through random flips in preview and HTML", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await page.getByLabel("Increase columns").click();
+  await page.getByLabel("Animation interval").press("Home");
+  async function check() {
+    const tiles = page.locator(".wall > [data-slot]");
+    await expect(tiles).toHaveCount(18);
+    const first = page.locator(".wall");
+    await expect
+      .poll(() =>
+        first.evaluate((el) => el.getAnimations({ subtree: true }).length),
+      )
+      .toBe(1);
+    await page.waitForTimeout(1250);
+    return tiles.evaluateAll(
+      (nodes) => new Set(nodes.map((n) => n.title)).size,
+    );
+  }
+  const preview = await check();
+  const wait = page.waitForEvent("download");
+  await page.getByText("Export HTML").click();
+  const file = info.outputPath("index.html");
+  await (await wait).saveAs(file);
+  await page.goto(pathToFileURL(file).href);
+  expect([preview, await check()]).toEqual([18, 18]);
+});
 test("reduced motion starts paused and explicit Play works until paused", async ({
   page,
 }) => {
@@ -121,4 +149,113 @@ test("single image does not offer nonfunctional shuffle or playback", async ({
   await expect(
     page.getByRole("button", { name: "Pause", exact: true }),
   ).toHaveCount(0);
+});
+test("a previous error timer cannot clear a newer message", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto("/");
+  async function badDrop() {
+    await page.locator(".arrange").evaluate((el) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(["bad"], "bad.png", { type: "image/png" }));
+      el.dispatchEvent(
+        new DragEvent("drop", { dataTransfer: dt, bubbles: true }),
+      );
+    });
+  }
+  await badDrop();
+  const msg = page.getByText("Choose a readable photo or GIF.");
+  await expect(msg).toBeVisible();
+  await page.clock.fastForward(3000);
+  await badDrop();
+  await page.waitForTimeout(150);
+  await page.clock.fastForward(1100);
+  await expect(msg).toBeVisible({ timeout: 500 });
+  await page.clock.fastForward(3000);
+  await expect(msg).not.toBeVisible();
+});
+test("invalid saved target, preset and layout do not crash or distort the canvas", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    (album) =>
+      localStorage.setItem(
+        "after-hours-v1",
+        JSON.stringify({
+          albums: [album],
+          settings: {
+            displayMode: "custom",
+            target: { width: 30000, height: 1 },
+            layout: [{}],
+            cols: 2,
+            rows: 2,
+          },
+        }),
+      ),
+    seed[0],
+  );
+  await page.goto("/");
+  await expect(page.getByLabel("Height", { exact: true })).toHaveValue("720");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("after-hours-v1")!).settings.layout,
+      ),
+    )
+    .toBeUndefined();
+});
+test("corrupt catalog cache alone cannot crash a search", async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "after-hours-catalog-v1",
+      JSON.stringify([{ id: "bad", title: 2 }]),
+    ),
+  );
+  await page.route("**/catalog?**", (r) => r.abort());
+  await page.goto("/");
+  await page.getByPlaceholder("Search artists or albums").fill("Blonde");
+  await expect(page.getByLabel("Remove Blonde")).toBeVisible();
+});
+test("all nine effects rotate all 58 items through 36 slots without duplicate resting tiles", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "after-hours-v1",
+      JSON.stringify({
+        albums: Array.from({ length: 58 }, (_, i) => ({
+          id: "album-" + i,
+          artist: "Test",
+          title: "Album " + i,
+        })),
+        settings: { cols: 6, rows: 6, displayMode: "custom", speed: 2 },
+      }),
+    ),
+  );
+  await page.goto("/");
+  for (const effect of await page
+    .getByLabel("Animation effect")
+    .locator("option")
+    .allTextContents()) {
+    if (effect === "Still") continue;
+    await page.getByLabel("Animation effect").selectOption(effect);
+    const seen = await page.locator(".wall").evaluate(async (el) => {
+      const seen = new Set<string>();
+      for (let i = 0; i < 90; i++) {
+        await new Promise(requestAnimationFrame);
+        const slots = Array.from(
+          el.querySelectorAll<HTMLElement>(":scope > [data-slot]"),
+          (n) => n.dataset.album!,
+        );
+        if (new Set(slots).size !== 36) throw Error("Duplicate in " + slots);
+        slots.forEach((id) => seen.add(id));
+        if (seen.size === 58) break;
+        for (const a of el.getAnimations({ subtree: true })) a.finish();
+      }
+      return seen.size;
+    });
+    expect(seen, effect).toBe(58);
+  }
 });
