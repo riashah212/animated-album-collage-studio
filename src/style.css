@@ -1758,3 +1758,44 @@ header .wrap {
     font-size: clamp(18px, 4.8vw, 24px);
   }
 }
+.replacement-queue {
+  max-height: 155px;
+  overflow: auto;
+  margin-block: 14px;
+}
+.replacement-queue li {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.replacement-queue span {
+  color: var(--muted);
+}
+.replacement-queue button {
+  color: var(--pink);
+}
+.replacement .actions {
+  margin: 12px 0;
+  justify-content: space-between;
+}
+.controls .section-heading {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.section-heading button {
+  color: var(--pink);
+  font-weight: 600;
+  font-size: 13px;
+  padding: 5px 0;
+}
+.section-heading button:hover {
+  text-decoration: underline;
+}

@@ -627,3 +627,222 @@ test("generated mixes stay unique on oversized grids and permit explicit Shift c
     expect(new Set(current).size).toBe(current.length);
   }
 });
+test("Edit removes and restores a photo, preserving its framing in a still export", async ({
+  page,
+}, info) => {
+  await page.route("https://coverartarchive.org/**", (r) => r.abort());
+  await page.goto("/");
+  await page.locator("input[type=file]").setInputFiles({
+    name: "portrait.png",
+    mimeType: "image/png",
+    buffer: await page.locator("h1").screenshot(),
+  });
+  await page.getByText("Use only this photo", { exact: true }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const tile = page.locator(".wall > [data-slot]");
+  await tile.click({ button: "right" });
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(tile).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await tile.click();
+  await page.getByRole("dialog").locator("select").selectOption("fit");
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await page.getByLabel("Animation effect").selectOption("Still");
+  await page.locator(".appearance summary").click();
+  await page.getByLabel("Corners", { exact: true }).press("ArrowRight");
+  await page.reload();
+  await expect(tile.locator("img")).toHaveCSS("object-fit", "contain");
+  await expect(tile).toHaveCSS("border-radius", "1px");
+  const wait = page.waitForEvent("download");
+  await page.getByText("Export HTML").click();
+  const file = info.outputPath("still.html");
+  await (await wait).saveAs(file);
+  await page.goto(pathToFileURL(file).href);
+  await expect(tile.locator("img")).toHaveCSS("object-fit", "contain");
+  await expect(tile).toHaveCSS("border-radius", "1px");
+});
+test("theme follows the studio in RGB controls and dragged framing survives export", async ({
+  page,
+}, info) => {
+  await page.route("https://coverartarchive.org/**", (r) => r.abort());
+  await page.goto("/");
+  await page.locator(".appearance summary").click();
+  for (const mode of ["dark", "light"]) {
+    if (mode === "light") await page.getByTitle("Switch to light mode").click();
+    await page.getByRole("button", { name: "Background color" }).click();
+    await expect(page.locator("dialog.rgb")).toHaveCSS("color-scheme", mode);
+    await page
+      .getByRole("spinbutton", { name: "Red", exact: true })
+      .fill("123");
+    await page.getByRole("button", { name: "Done" }).click();
+  }
+  await page.locator("input[type=file]").setInputFiles({
+    name: "portrait.png",
+    mimeType: "image/png",
+    buffer: await page.locator("h1").screenshot(),
+  });
+  await page.getByText("Use only this photo", { exact: true }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.locator(".wall [data-slot]").click({ button: "right" });
+  await page.getByLabel("Zoom", { exact: true }).press("End");
+  const crop = page.locator(".crop");
+  await expect(crop.locator("img")).toHaveJSProperty("complete", true);
+  const b = (await crop.boundingBox())!;
+  await page.mouse.move(b.x + 50, b.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 75, b.y + 80);
+  await page.mouse.up();
+  const position = await crop
+    .locator("img")
+    .evaluate((el) => getComputedStyle(el).objectPosition);
+  expect(position).not.toBe("50% 50%");
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await page.reload();
+  await expect(page.getByTitle("Switch to dark mode")).toBeVisible();
+  await expect(page.locator(".wall img")).toHaveCSS(
+    "object-position",
+    position,
+  );
+  const wait = page.waitForEvent("download");
+  await page.getByText("Export HTML").click();
+  const file = info.outputPath("drag.html");
+  await (await wait).saveAs(file);
+  await page.goto(pathToFileURL(file).href);
+  await expect(page.locator(".wall img")).toHaveCSS(
+    "object-position",
+    position,
+  );
+  await expect(page.locator(".wall")).toHaveCSS(
+    "background-color",
+    "rgb(123, 25, 26)",
+  );
+});
+test("replace one square with a searched album, photo and animated GIF", async ({
+  page,
+}, info) => {
+  await page.route("https://coverartarchive.org/**", (r) => r.abort());
+  await page.route("http://127.0.0.1:49372/**", (r) => r.abort());
+  await page.route("**/catalog?**", (r) =>
+    r.fulfill({ json: { "release-groups": [] } }),
+  );
+  await page.goto("/");
+  await page.getByLabel("Animation effect").selectOption("Still");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const tiles = page.locator(".wall > [data-slot]");
+  const titles = () =>
+    tiles.evaluateAll((nodes) => nodes.map((n) => n.getAttribute("title")));
+  const before = await titles();
+  const tile = tiles.nth(2);
+  async function replace() {
+    await tile.click({ button: "right" });
+    await page.getByRole("button", { name: "Replace", exact: true }).click();
+  }
+  await replace();
+  await page.getByLabel("Search for a replacement").fill("Born to Die");
+  await page
+    .getByTitle("Replace this tile with Born to Die", { exact: true })
+    .click();
+  await expect(tile).toHaveAttribute("title", before[0]!);
+  await replace();
+  const input = page.getByLabel("Replacement photo or GIF");
+  await input.setInputFiles({
+    name: "scene.png",
+    mimeType: "image/png",
+    buffer: await page.locator("h1").screenshot(),
+  });
+  await expect(tile).toHaveAttribute("title", /scene/);
+  await replace();
+  const gif = Buffer.from(
+    "47494638396101000100800000ff00000000ff21ff0b4e45545343415045322e300301000000" +
+      "21f904000f0000002c0000000001000100000202440100" +
+      "21f904000f0000002c00000000010001000002024c01003b",
+    "hex",
+  );
+  await input.setInputFiles({
+    name: "loop.gif",
+    mimeType: "image/gif",
+    buffer: gif,
+  });
+  await expect(tile).toHaveAttribute("title", /loop/);
+  await page.reload();
+  const expected = [...before];
+  expected[2] = "loop — Photo";
+  expect(await titles()).toEqual(expected);
+  const wait = page.waitForEvent("download");
+  await page.getByText("Export HTML").click();
+  const file = info.outputPath("animation.html");
+  await (await wait).saveAs(file);
+  await page.goto(pathToFileURL(file).href);
+  await expect(tile.locator("img")).toHaveAttribute(
+    "src",
+    "data:image/gif;base64," + gif.toString("base64"),
+  );
+  const first = await tile.screenshot();
+  await expect
+    .poll(async () => !(await tile.screenshot()).equals(first), {
+      intervals: [60, 100, 150],
+    })
+    .toBe(true);
+});
+test("large custom mix fills 96 unique squares and skips missing art", async ({
+  page,
+}) => {
+  await page.route("https://coverartarchive.org/**", (r) =>
+    r.request().url().includes("/broken") ||
+    r.request().url().endsWith("front-250")
+      ? r.abort()
+      : r.fulfill(coverFixture),
+  );
+  await page.route("**/catalog?**", (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    const artist = params.get("query")!.match(/artist:"([^"]+)"/)![1];
+    return r.fulfill({
+      json: {
+        "release-groups": Array.from({ length: 100 }, (_, i) => ({
+          id: (i < 6 ? "broken" : "ok") + i,
+          title: "Record " + i,
+          "artist-credit": [{ name: artist }],
+        })),
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  for (let i = 0; i < 7; i++) await page.getByLabel("Increase columns").click();
+  for (let i = 0; i < 5; i++) await page.getByLabel("Increase rows").click();
+  await page.getByText("Auto-generate", { exact: true }).click();
+  await expect(page.getByText("78 recommended albums added.")).toBeVisible({
+    timeout: 12000,
+  });
+  const tiles = page.locator(".wall > [data-slot]");
+  await expect(tiles).toHaveCount(96);
+  await expect
+    .poll(() =>
+      tiles.evaluateAll(
+        (nodes) =>
+          new Set(
+            nodes
+              .filter((n) => n.querySelector("img")?.naturalWidth)
+              .map((n) => n.getAttribute("title")),
+          ).size,
+      ),
+    )
+    .toBe(96);
+  await expect(page.locator('.wall img[src*="/broken"]')).toHaveCount(0);
+});
+test("offline generation keeps the existing grid and artwork can be retried", async ({
+  page,
+}) => {
+  await page.route("https://coverartarchive.org/**", (r) => r.abort());
+  await page.route("**/catalog?**", (r) => r.abort());
+  await page.goto("/");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByText("Auto-generate", { exact: true }).click();
+  await expect(page.getByText(/No new covers loaded/)).toBeVisible();
+  await expect(page.locator(".row")).toHaveCount(18);
+  await page.route("https://coverartarchive.org/**", (r) =>
+    r.fulfill(coverFixture),
+  );
+  await page.getByText("Retry artwork").click();
+  await expect(page.locator(".wall img")).toHaveCount(15);
+});

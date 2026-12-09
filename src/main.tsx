@@ -1,5 +1,6 @@
 import { restoreLibrary, Studio, useHistory, type Design } from "./Studio";
 import { Layout, Direction, Transform } from "./Extras";
+import { Media } from "./Media";
 import { Theme } from "./Theme";
 import { Appearance, ImageEditor } from "./Design";
 import { useDisplay, suggestGrid, fitMix } from "./display";
@@ -506,6 +507,7 @@ function App({ initial }: { initial: ReturnType<typeof restore> }) {
             </div>
           </div>
           <div className="download-actions">
+            <Media albums={albums} settings={display} target={target} />
             <button
               title="Download as index.html for Plash. If your browser adds a number, rename the file to index.html before importing."
               className="export flex items-center gap-2"

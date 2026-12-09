@@ -179,3 +179,198 @@ test("preset shapes, orientation, fullscreen and automatic screen detection", as
   await shape(await page.evaluate(() => screen.width / screen.height));
 });
 
+test("legacy designs discard retired settings and mobile links reach each tool", async ({
+  page,
+}, info) => {
+  await page.evaluate(() => {
+    const key = "after-hours-v1";
+    const doc = JSON.parse(localStorage.getItem(key)!);
+    Object.assign(doc.settings, {
+      locks: [0, 1],
+      caption: "removed legacy message",
+      textColor: "#ffeedd",
+    });
+    localStorage.setItem(key, JSON.stringify(doc));
+  });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.reload();
+  await expect(page.locator("[data-locked],.caption")).toHaveCount(0);
+  for (const id of ["library", "canvas", "motion", "wallpaper"]) {
+    await page.locator('.mobile-jumps a[href="#' + id + '"]').click();
+    await expect(page.locator("#" + id)).toBeInViewport();
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    375,
+  );
+  await page.route("http://127.0.0.1:49372/**", (r) => r.abort());
+  const wait = page.waitForEvent("download");
+  await page.getByText("Export HTML").click();
+  const path = info.outputPath("clean.html");
+  await (await wait).saveAs(path);
+  expect(await readFile(path, "utf8")).not.toContain("removed legacy message");
+});
+
+test("still exports skip hidden artwork and reuse fetched images", async ({
+  page,
+}) => {
+  let calls = 0;
+  const body = await page.locator("h1").screenshot();
+  await page.route("**/front-500", (r) => {
+    calls++;
+    return r.fulfill({
+      body,
+      contentType: "image/png",
+      headers: { "Access-Control-Allow-Origin": "*" },
+    });
+  });
+  await page.getByRole("button", { name: "Export media" }).click();
+  for (const type of ["PNG", "JPG"]) {
+    await page.getByRole("button", { name: type, exact: true }).click();
+    const wait = page.waitForEvent("download");
+    await page.getByText("Download " + type).click();
+    await wait;
+    expect(calls).toBe(15);
+  }
+});
+
+test("orientation preserves custom tile count, respects pending dimensions and hides on square", async ({
+  page,
+}) => {
+  const button = (name: RegExp) => page.getByRole("button", { name });
+  const tiles = page.locator(".arrange [data-slot]");
+  await page.getByLabel("Increase columns").click();
+  await tiles.first().click({ modifiers: ["Shift"] });
+  await expect(page.getByText("1 selected", { exact: true })).toBeVisible();
+  await button(/Switch to Portrait.*720 × 1280/).click();
+  await expect(page.locator(".grips [data-column]")).toHaveCount(3);
+  await expect(tiles).toHaveCount(18);
+  await expect(page.getByText("Delete selected")).toHaveCount(0);
+  await button(/Switch to Landscape/).click();
+  await expect(page.locator(".grips [data-column]")).toHaveCount(6);
+  await page.getByLabel("Width", { exact: true }).fill("1500");
+  await button(/Switch to Portrait.*720 × 1500/).click();
+  await expect(page.getByLabel("Height", { exact: true })).toHaveValue("1500");
+  await page
+    .getByLabel("Aspect ratio preset")
+    .selectOption("Social · Square · 1:1");
+  await expect(page.locator(".orientation")).toHaveCount(0);
+});
+test("single photo can tile after using smart layout", async ({ page }) => {
+  await page.getByLabel("Layout", { exact: true }).selectOption("smart");
+  await page.locator("input[type=file]").setInputFiles({
+    name: "one.png",
+    mimeType: "image/png",
+    buffer: await page.locator("h1").screenshot(),
+  });
+  await page.getByText("Use only this photo", { exact: true }).click();
+  await page.getByText("Tile photo", { exact: true }).click();
+  await expect(page.locator(".wall img")).toHaveCount(15);
+});
+test("storage-blocked sessions still open and can switch themes", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() =>
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new DOMException("Blocked", "SecurityError");
+      },
+    }),
+  );
+  await page.reload();
+  await expect(page.getByText(/Auto-save is unavailable/)).toBeVisible();
+  await page.getByTitle("Switch to light mode").click();
+  await expect(page.getByTitle("Switch to dark mode")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+test("cancelled background edits do not displace the last undo step", async ({
+  page,
+}) => {
+  await page.getByLabel("Increase columns").click();
+  await page.locator(".appearance summary").click();
+  await page.getByRole("button", { name: "Background color" }).click();
+  await page.getByRole("spinbutton", { name: "Red", exact: true }).fill("182");
+  await page.locator(".rgb").getByText("Cancel").click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.locator(".wall [data-slot]")).toHaveCount(15);
+  await expect(page.locator(".arrange .wall")).toHaveCSS(
+    "background-color",
+    "rgb(36, 25, 26)",
+  );
+});
+test("flip by row stays horizontal even after choosing a vertical direction", async ({
+  page,
+}) => {
+  await page.getByLabel("Animation direction").selectOption("Up");
+  await page.getByLabel("Animation effect").selectOption("Flip by row");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect
+    .poll(() =>
+      page
+        .locator(".wall [data-slot]")
+        .evaluateAll((nodes) =>
+          nodes.flatMap((el, i) => (el.getAnimations().length ? [i] : [])),
+        ),
+    )
+    .toEqual([0, 1, 2, 3, 4]);
+});
+test("background previews native, hex and RGB edits, rolls back on Escape and saves one undo step", async ({
+  page,
+}) => {
+  const wall = page.locator(".arrange .wall");
+  const open = page.getByRole("button", { name: "Background color" });
+  await page.locator(".appearance summary").click();
+  await open.click();
+  await page.locator(".rgb input[type=color]").fill("#ff0022");
+  await expect(wall).toHaveCSS("background-color", "rgb(255, 0, 34)");
+  await page.keyboard.press("Escape");
+  await expect(wall).toHaveCSS("background-color", "rgb(36, 25, 26)");
+  await open.click();
+  const hex = page.getByLabel("Hex", { exact: true });
+  await hex.fill("oops");
+  await expect(page.getByRole("button", { name: "Done" })).toBeDisabled();
+  await hex.fill("33aaff");
+  await expect(wall).toHaveCSS("background-color", "rgb(51, 170, 255)");
+  await page.getByLabel("Green slider").press("Home");
+  await expect(wall).toHaveCSS("background-color", "rgb(51, 0, 255)");
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(wall).toHaveCSS("background-color", "rgb(51, 0, 255)");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(wall).toHaveCSS("background-color", "rgb(36, 25, 26)");
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await page.reload();
+  await expect(wall).toHaveCSS("background-color", "rgb(51, 0, 255)");
+});
+test("batch replace keeps selection order, other tiles and one undo step", async ({
+  page,
+}) => {
+  const tiles = page.locator(".arrange [data-slot]");
+  const titles = () => tiles.evaluateAll((nodes) => nodes.map((n) => n.title));
+  const before = await titles();
+  const buffer = await page.locator("h1").screenshot();
+  await page.getByText("Select multiple").click();
+  for (const i of [4, 1, 7]) await tiles.nth(i).click();
+  await page.getByText("Replace selected").click();
+  const dialog = page.getByRole("dialog", { name: "Replace selected tiles" });
+  await dialog.locator("input[type=file]").setInputFiles(
+    ["First", "Second"].map((name) => ({
+      name: name + ".png",
+      mimeType: "image/png",
+      buffer,
+    })),
+  );
+  await dialog.getByRole("searchbox").fill("Born to Die");
+  await dialog.getByTitle("Choose Born to Die", { exact: true }).click();
+  await dialog.getByText("Apply replacements").click();
+  await expect(dialog).not.toBeVisible();
+  const after = await titles();
+  expect(after[4]).toContain("First");
+  expect(after[1]).toContain("Second");
+  expect(after[7]).toContain("Born to Die");
+  before.forEach((title, i) => {
+    if (![4, 1, 7].includes(i)) expect(after[i]).toEqual(title);
+  });
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(titles).toEqual(before);
+});
