@@ -61,7 +61,7 @@ export function Media({
   return (
     <>
       <button
-        title="Download a still image"
+        title="Download a still image or animated GIF"
         disabled={!albums.length}
         onClick={() => {
           report("");
@@ -78,7 +78,7 @@ export function Media({
           the beginning.
         </p>
         <div className="studio-tools">
-          {["PNG", "JPG"].map((f) => (
+          {["PNG", "JPG", "GIF"].map((f) => (
             <button
               key={f}
               disabled={busy}

@@ -210,6 +210,68 @@ test("legacy designs discard retired settings and mobile links reach each tool",
   expect(await readFile(path, "utf8")).not.toContain("removed legacy message");
 });
 
+test("six second GIF preserves timing and motion across several cycles", async ({
+  page,
+}, info) => {
+  const files = await page.evaluate(() =>
+    ["red", "blue"].map((color) => {
+      const c = document.createElement("canvas");
+      c.width = c.height = 40;
+      const ctx = c.getContext("2d")!;
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 40, 40);
+      return c.toDataURL().split(",")[1];
+    }),
+  );
+  await page.locator("input[type=file]").setInputFiles(
+    files.map((src, i) => ({
+      name: i + ".png",
+      mimeType: "image/png",
+      buffer: Buffer.from(src, "base64"),
+    })),
+  );
+  await page.getByText("Use only these photos").click();
+  // The modal owns keyboard focus until asynchronous image decoding completes.
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await expect(page.locator(".list .row")).toHaveCount(2);
+  await page.getByLabel("Animation effect").selectOption("Flip all together");
+  await page.getByLabel("Animation interval").press("Home");
+  await expect(page.getByLabel("Animation interval")).toHaveValue("2");
+  await page.getByRole("button", { name: "Export media" }).click();
+  await page.getByRole("button", { name: "GIF", exact: true }).click();
+  const wait = page.waitForEvent("download");
+  await page.getByText("Download GIF").click();
+  const file = info.outputPath("six.gif");
+  await (await wait).saveAs(file);
+  const frames = await page.evaluate(
+    async (data) => {
+      const d = new ImageDecoder({
+        data: await (await fetch(data)).arrayBuffer(),
+        type: "image/gif",
+      });
+      const c = document.createElement("canvas");
+      c.width = 640;
+      c.height = 360;
+      const ctx = c.getContext("2d")!;
+      const samples = [];
+      for (const frameIndex of [0, 7, 16, 23, 32, 39, 47]) {
+        const { image } = await d.decode({ frameIndex });
+        ctx.drawImage(image, 0, 0);
+        samples.push({
+          pixel: Array.from(ctx.getImageData(10, 20, 1, 1).data),
+          end: image.timestamp + image.duration!,
+        });
+        image.close();
+      }
+      d.close();
+      return samples;
+    },
+    "data:image/gif;base64," + (await readFile(file)).toString("base64"),
+  );
+  expect(frames.at(-1)?.end).toBe(6000000);
+  for (const i of [0, 2, 4])
+    expect(frames[i].pixel).not.toEqual(frames[i + 1].pixel);
+});
 test("still exports skip hidden artwork and reuse fetched images", async ({
   page,
 }) => {

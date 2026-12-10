@@ -1,5 +1,6 @@
 import { ExportClock } from "./exportClock";
 import { fetchArtwork } from "./exportImages";
+import { gifExport } from "./gifExport";
 import { mount, prepare, type Album, type Settings } from "./wall";
 import type { Dimensions } from "./display";
 
@@ -126,6 +127,7 @@ export async function render(
     next = 0,
     done = 0;
   const images = new Map<string, HTMLImageElement>();
+  let gifWriter: ReturnType<typeof gifExport> | undefined;
   try {
     const clock = new ExportClock();
     document.body.append(wall);
@@ -133,7 +135,7 @@ export async function render(
     const layout = items.map((item) => ({ ...item, src: "" }));
     const animated =
       (video || gif) && s.effect !== "Still" && albums.length > 1;
-    const clocked = false;
+    const clocked = gif;
     stop = mount(wall, layout, s, true, undefined, clocked ? clock : undefined);
     const visible = new Set(
       Array.from(wall.querySelectorAll<HTMLElement>("[data-slot]"), (tile) =>
@@ -186,8 +188,64 @@ export async function render(
       );
       return { blob, ext, missing };
     }
-    throw Error("Unsupported image format");
+    if (gif)
+      gifWriter = gifExport(ctx, images, signal, s.background ?? "#24191a");
+    const parts: Blob[] = [];
+    let recording: Promise<Blob> | undefined;
+    if (video) {
+      if (!window.MediaRecorder || !canvas.captureStream)
+        throw Error(
+          "Video recording isn’t supported by this browser. Try GIF.",
+        );
+      const mimeType = [
+        "video/webm;codecs=vp8",
+        "video/webm",
+        "video/mp4",
+      ].find((t) => MediaRecorder.isTypeSupported(t));
+      if (!mimeType) throw Error("No supported video format. Try GIF.");
+      stream = canvas.captureStream(24);
+      const recordingDevice = (recorder = new MediaRecorder(stream, {
+        mimeType,
+        videoBitsPerSecond: 6000000,
+      }));
+      recording = new Promise((resolve, reject) => {
+        recordingDevice.ondataavailable = (e) => parts.push(e.data);
+        recordingDevice.onstop = () =>
+          resolve(new Blob(parts, { type: mimeType }));
+        recordingDevice.onerror = () =>
+          reject(Error("Video recording failed."));
+      });
+      recorder.start();
+    }
+    wall.dataset.paused = "false";
+    wall.dispatchEvent(new Event("playback"));
+    const fps = gif ? 8 : 24,
+      start = performance.now();
+    for (let i = 0; i < seconds * fps; i++) {
+      signal.throwIfAborted();
+      if (gifWriter) await clock.seek((i * 1000) / fps);
+      frame();
+      if (gifWriter) await gifWriter.add(i, i === seconds * fps - 1);
+      if (i % 3 === 0)
+        report(
+          "Rendering " + Math.round(((i + 1) * 100) / (seconds * fps)) + "%",
+        );
+      if (recorder)
+        await new Promise((r) =>
+          setTimeout(
+            r,
+            Math.max(0, start + ((i + 1) * 1000) / fps - performance.now()),
+          ),
+        );
+      else if (i % 12 === 11) await new Promise((r) => setTimeout(r, 0));
+    }
+    if (gifWriter)
+      return { blob: await gifWriter.finish(), ext: "gif", missing };
+    recorder!.stop();
+    const blob = await recording!;
+    return { blob, ext: blob.type.includes("mp4") ? "mp4" : "webm", missing };
   } finally {
+    gifWriter?.close();
     if (recorder?.state === "recording") recorder.stop();
     stream?.getTracks().forEach((t) => t.stop());
     stop?.();
