@@ -86,6 +86,93 @@ test("drop a file, set direction, smart layout and export HTML", async ({
     .poll(() => page.evaluate(() => document.getAnimations().length))
     .toBeGreaterThan(0);
 });
+test("media downloads decode", async ({ page }, info) => {
+  test.setTimeout(45000);
+  const data = await page.locator("h1").screenshot();
+  await page.locator("input[type=file]").setInputFiles(
+    ["one", "two"].map((name) => ({
+      name: name + ".png",
+      mimeType: "image/png",
+      buffer: data,
+    })),
+  );
+  await page.getByText("Use only these photos").click();
+  // The modal owns keyboard focus until asynchronous image decoding completes.
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await expect(page.locator(".list .row")).toHaveCount(2);
+  await page.getByLabel("Animation effect").selectOption("Flip all together");
+  await page.getByLabel("Animation interval").press("Home");
+  await expect(page.getByLabel("Animation interval")).toHaveValue("2");
+
+  await page.getByRole("button", { name: "Export media", exact: true }).click();
+  for (const type of ["PNG", "JPG", "GIF", "Video"]) {
+    await page.getByRole("button", { name: type, exact: true }).click();
+    if (["GIF", "Video"].includes(type))
+      await page.getByLabel("Recording seconds").press("Home");
+    const waiting = page.waitForEvent("download", { timeout: 10000 });
+    await page.getByText("Download " + type, { exact: true }).click();
+    const d = await waiting,
+      path = info.outputPath(d.suggestedFilename());
+    await d.saveAs(path);
+    const bytes = await readFile(path);
+    expect(bytes.length).toBeGreaterThan(500);
+    const mime =
+      type === "Video"
+        ? path.endsWith(".mp4")
+          ? "video/mp4"
+          : "video/webm"
+        : "image/" + (type === "JPG" ? "jpeg" : type.toLowerCase());
+    const width = await page.evaluate(
+      async (src) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 160;
+        canvas.height = 90;
+        const context = canvas.getContext("2d")!;
+        function sample(img: CanvasImageSource) {
+          context.drawImage(img, 0, 0, 160, 90);
+          return canvas.toDataURL();
+        }
+        if (src.startsWith("data:video")) {
+          const v = document.createElement("video");
+          return new Promise<number>((res, rej) => {
+            v.muted = true;
+            v.onloadeddata = async () => {
+              const first = sample(v);
+              await v.play();
+              v.onended = () =>
+                first === sample(v)
+                  ? rej(Error("static video"))
+                  : res(v.videoWidth);
+            };
+            v.onerror = () => rej(Error("video"));
+            v.src = src;
+          });
+        }
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        if (src.startsWith("data:image/gif")) {
+          document.body.append(img);
+          const decoder = new ImageDecoder({
+            data: await (await fetch(src)).arrayBuffer(),
+            type: "image/gif",
+          });
+          const first = await decoder.decode({ frameIndex: 0 }),
+            last = await decoder.decode({ frameIndex: 7 });
+          if (sample(first.image) === sample(last.image))
+            throw Error("static GIF");
+          first.image.close();
+          last.image.close();
+          decoder.close();
+          img.remove();
+        }
+        return img.naturalWidth;
+      },
+      "data:" + mime + ";base64," + bytes.toString("base64"),
+    );
+    expect(width).toBe(type === "GIF" ? 640 : 1280);
+  }
+});
 test("saved photo and transform survive clear, reload and project load", async ({
   page,
 }) => {

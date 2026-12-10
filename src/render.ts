@@ -1,6 +1,7 @@
 import { ExportClock } from "./exportClock";
 import { fetchArtwork } from "./exportImages";
 import { gifExport } from "./gifExport";
+import type { videoExport } from "./videoExport";
 import { mount, prepare, type Album, type Settings } from "./wall";
 import type { Dimensions } from "./display";
 
@@ -127,15 +128,26 @@ export async function render(
     next = 0,
     done = 0;
   const images = new Map<string, HTMLImageElement>();
-  let gifWriter: ReturnType<typeof gifExport> | undefined;
+  let fastVideo: Awaited<ReturnType<typeof videoExport>>,
+    gifWriter: ReturnType<typeof gifExport> | undefined;
   try {
+    const fastVideoReady =
+      video && typeof VideoEncoder !== "undefined"
+        ? import("./videoExport")
+            .then((m) => m.videoExport(canvas))
+            .then((writer) => {
+              if (signal.aborted) writer?.close();
+              return writer;
+            })
+            .catch(() => undefined)
+        : undefined;
     const clock = new ExportClock();
     document.body.append(wall);
     // Mount layout without starting network requests for hidden or duplicate tiles.
     const layout = items.map((item) => ({ ...item, src: "" }));
     const animated =
       (video || gif) && s.effect !== "Still" && albums.length > 1;
-    const clocked = gif;
+    const clocked = gif || !!fastVideoReady;
     stop = mount(wall, layout, s, true, undefined, clocked ? clock : undefined);
     const visible = new Set(
       Array.from(wall.querySelectorAll<HTMLElement>("[data-slot]"), (tile) =>
@@ -174,7 +186,13 @@ export async function render(
         }
       }),
     );
+    fastVideo = await fastVideoReady;
     signal.throwIfAborted();
+    if (video && clocked && !fastVideo) {
+      // A browser can expose WebCodecs but lack the requested codec.
+      stop?.();
+      stop = mount(wall, layout, s, true);
+    }
     const frame = () => draw(ctx, wall, items, s, images);
     frame();
     if (!gif && !video) {
@@ -192,7 +210,7 @@ export async function render(
       gifWriter = gifExport(ctx, images, signal, s.background ?? "#24191a");
     const parts: Blob[] = [];
     let recording: Promise<Blob> | undefined;
-    if (video) {
+    if (video && !fastVideo) {
       if (!window.MediaRecorder || !canvas.captureStream)
         throw Error(
           "Video recording isn’t supported by this browser. Try GIF.",
@@ -223,9 +241,10 @@ export async function render(
       start = performance.now();
     for (let i = 0; i < seconds * fps; i++) {
       signal.throwIfAborted();
-      if (gifWriter) await clock.seek((i * 1000) / fps);
+      if (gifWriter || fastVideo) await clock.seek((i * 1000) / fps);
       frame();
       if (gifWriter) await gifWriter.add(i, i === seconds * fps - 1);
+      if (fastVideo) await fastVideo.add(i);
       if (i % 3 === 0)
         report(
           "Rendering " + Math.round(((i + 1) * 100) / (seconds * fps)) + "%",
@@ -241,11 +260,14 @@ export async function render(
     }
     if (gifWriter)
       return { blob: await gifWriter.finish(), ext: "gif", missing };
+    if (fastVideo)
+      return { blob: await fastVideo.finish(), ext: "webm", missing };
     recorder!.stop();
     const blob = await recording!;
     return { blob, ext: blob.type.includes("mp4") ? "mp4" : "webm", missing };
   } finally {
     gifWriter?.close();
+    fastVideo?.close();
     if (recorder?.state === "recording") recorder.stop();
     stream?.getTracks().forEach((t) => t.stop());
     stop?.();
