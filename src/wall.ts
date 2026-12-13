@@ -28,6 +28,7 @@ export const effects = [
   "Still",
 ] as const;
 export type Settings = {
+  movie?: import("./movieDraft").MovieDraft;
   smart?: boolean;
   direction?: "Alternating" | "Left" | "Right" | "Up" | "Down";
   gap?: number;
