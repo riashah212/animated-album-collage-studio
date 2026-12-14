@@ -1799,3 +1799,107 @@ header .wrap {
 .section-heading button:hover {
   text-decoration: underline;
 }
+.movie {
+  width: min(94vw, 900px);
+  max-height: 92dvh;
+  overflow: auto;
+}
+.movie-head,
+.movie-transport,
+.movie .actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.movie p,
+.movie small {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.movie-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(220px, 1fr);
+  gap: 24px;
+  margin: 20px 0;
+}
+.movie-body > * {
+  min-width: 0;
+}
+.movie canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 46vh;
+  margin: auto;
+  border-radius: 12px;
+  background: #171215;
+}
+.movie-transport {
+  margin: 14px 0;
+}
+.movie-transport input {
+  min-width: 0;
+  flex: 1;
+}
+.movie button:not(.export) {
+  color: var(--pink);
+  font-weight: 600;
+  font-size: 14px;
+}
+.movie label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 14px;
+  min-width: 0;
+}
+.movie .movie-import {
+  margin-top: 16px;
+}
+.movie select,
+.movie input {
+  min-width: 0;
+  width: 100%;
+  accent-color: var(--pink);
+}
+.movie select,
+.movie input[type="file"] {
+  font: inherit;
+  font-weight: 400;
+  border: 1px solid var(--border);
+  padding: 8px;
+  border-radius: 9px;
+  background: var(--surface);
+}
+.movie input::file-selector-button {
+  cursor: pointer;
+  color: var(--pink);
+  margin-right: 10px;
+  font-weight: 600;
+}
+.movie [role="status"] {
+  font-size: 14px;
+  color: var(--pink);
+}
+@media (max-width: 700px) {
+  .movie-body {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .movie {
+    padding: 16px;
+  }
+  .movie canvas {
+    max-height: 32vh;
+  }
+}
+@media (max-width: 480px) {
+  .editor-toolbar .bar {
+    flex-wrap: wrap;
+  }
+  .bar .mode button {
+    padding: 0 8px;
+  }
+}

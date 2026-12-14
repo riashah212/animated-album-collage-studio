@@ -1,3 +1,4 @@
+import { Movie } from "./Movie";
 import { restoreLibrary, Studio, useHistory, type Design } from "./Studio";
 import { Layout, Direction, Transform } from "./Extras";
 import { Media } from "./Media";
@@ -114,6 +115,8 @@ function Step({
 }
 function App({ initial }: { initial: ReturnType<typeof restore> }) {
   const [canvasRevision, resetDraft] = useState(0);
+  const [draftMovie, trackMovie] = useState<Settings["movie"]>();
+  const [movie, showMovie] = useState(false);
   const [editing, edit] = useState(false);
 
   const [albums, change] = useState(initial.albums),
@@ -236,7 +239,7 @@ function App({ initial }: { initial: ReturnType<typeof restore> }) {
   );
   useEffect(() => {
     wall.current!.dispatchEvent(new Event("playback"));
-  }, [paused]);
+  }, [paused, movie]);
 
   useEffect(() => {
     try {
@@ -244,14 +247,14 @@ function App({ initial }: { initial: ReturnType<typeof restore> }) {
         "after-hours-v1",
         JSON.stringify({
           albums: albums.map(({ photo, ...a }) => a),
-          settings: s,
+          settings: draftMovie ? { ...s, movie: draftMovie } : s,
         }),
       );
       storageFailed(false);
     } catch {
       storageFailed(true);
     }
-  }, [albums, s ]);
+  }, [albums, s, draftMovie]);
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !document.querySelector("dialog[open]"))
@@ -579,6 +582,13 @@ function App({ initial }: { initial: ReturnType<typeof restore> }) {
                   >
                     Edit
                   </button>
+                  <button
+                    title="Create a long collage video with music"
+                    aria-haspopup="dialog"
+                    onClick={() => showMovie(true)}
+                  >
+                    Video mode
+                  </button>
                 </div>
                 <div className="flex gap-2">
                   {(
@@ -696,7 +706,7 @@ function App({ initial }: { initial: ReturnType<typeof restore> }) {
                     if (e.key === "Enter" || e.key === " ") openImage(e);
                   }}
                   data-editing={editing}
-                  data-paused={paused || editing}
+                  data-paused={paused || editing || movie}
                   className="wall"
                 />
               </Arrange>
@@ -1057,6 +1067,21 @@ function App({ initial }: { initial: ReturnType<typeof restore> }) {
           }
           replace={replaceGroupTiles}
           close={() => replaceGroup(false)}
+        />
+      )}
+      {movie && (
+        <Movie
+          albums={albums}
+          ratio={ratio}
+          background={s.background ?? "#24191a"}
+          saved={s.movie}
+          onDraft={trackMovie}
+          close={(draft) => {
+            trackMovie(undefined);
+            if (draft) set((prev) => ({ ...prev, movie: draft }));
+            showMovie(false);
+          }}
+          add={(photos) => change((current) => [...current, ...photos])}
         />
       )}
       {selected && (
