@@ -7,7 +7,7 @@ import {
   timeLabel,
   type MovieOptions,
 } from "./scenes";
-import { MovieStyle } from "./MovieEditor";
+import { MovieEditor, MovieStyle } from "./MovieEditor";
 import {
   openMovie,
   snapshot,
@@ -369,19 +369,35 @@ export function Movie({
         </button>
       </div>
       <p>
-        Preview scenes below. Video edits stay separate from your wallpaper. New
+        Edit scenes below. Video edits stay separate from your wallpaper. New
         files also join your library.
       </p>
       <div className="movie-body">
         <div>
           {total > 0 ? (
             <>
+              <MovieEditor
+                pages={pages}
+                page={page}
+                library={albums}
+                boxes={boxes}
+                visible={!playing && !busy}
+                ratio={width / height}
+                options={options}
+                go={go}
+                update={update}
+                undo={undo}
+                redo={redo}
+                canUndo={!!past.current.length}
+                canRedo={!!future.current.length}
+              >
                 <canvas
                   ref={canvas}
                   width={width}
                   height={height}
                   aria-label="Video preview"
                 />
+              </MovieEditor>
               <div className="movie-transport">
                 <button
                   disabled={!!busy}

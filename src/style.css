@@ -1903,3 +1903,144 @@ header .wrap {
     padding: 0 8px;
   }
 }
+.movie .actions {
+  flex-direction: row;
+  margin: 0;
+}
+.movie-footer {
+  position: sticky;
+  bottom: -26px;
+  background: inherit;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.movie-footer [role="status"]:not(:empty) {
+  margin-bottom: 8px;
+}
+.movie .direct-save {
+  display: flex;
+  align-items: center;
+  font-weight: 400;
+  font-size: 13px;
+  cursor: pointer;
+}
+.movie .direct-save input {
+  width: auto;
+}
+.movie small {
+  padding: 0;
+  background: none;
+}
+.movie .export {
+  background: #fac1d1;
+  color: #391e26;
+}
+.movie {
+  scroll-padding-bottom: 110px;
+}
+@media (max-width: 700px) {
+  .movie-footer {
+    bottom: -16px;
+  }
+  .movie .actions small {
+    display: none;
+  }
+  .movie .actions button {
+    width: 100%;
+  }
+}
+.movie-frame {
+  position: relative;
+  margin: auto;
+  max-width: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.movie .movie-frame canvas {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+}
+.movie .clip-hit {
+  position: absolute;
+  display: block;
+  cursor: grab;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  transition: none;
+}
+.movie .clip-hit:is(:hover, :focus-visible) {
+  box-shadow: inset 0 0 0 2px #fff;
+}
+.movie .clip-hit[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 4px #ffabc7;
+  background: #ffabc722;
+}
+.movie .clip-hit[aria-pressed="true"]::after {
+  content: "✓";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  background: #ffabc7;
+  color: #35191e;
+  border-radius: 50%;
+  width: 21px;
+  line-height: 21px;
+}
+.scene-nav,
+.scene-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 10px;
+}
+.movie .scene-nav label {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  margin-right: auto;
+}
+.movie .scene-nav select,
+.movie .scene-tools select {
+  width: auto;
+  padding: 4px;
+}
+.scene-tools span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.movie .scene-tools button,
+.movie .scene-nav button {
+  font-size: 13px;
+  padding: 4px;
+}
+.movie .scene-tools button[aria-pressed="true"] {
+  background: var(--pink);
+  color: var(--surface);
+  border-radius: 6px;
+}
+.movie-style summary {
+  color: var(--pink);
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+.movie-style {
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+.movie-style[open] {
+  padding-bottom: 12px;
+}
+.movie-body {
+  align-items: start;
+}
+@media (min-width: 701px) {
+  .movie-body > div:first-child {
+    position: sticky;
+    top: 0;
+  }
+}
