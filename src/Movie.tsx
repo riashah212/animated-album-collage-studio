@@ -334,6 +334,64 @@ export function Movie({
       work(null);
     }
   }
+  async function save() {
+    const controller = new AbortController();
+    active.current = controller;
+    play(false);
+    work("export");
+    report("Preparing video…");
+    let disk: FileSystemWritableFileStream | undefined;
+    try {
+      if (direct && picker) {
+        const handle = await picker.call(window, { suggestedName: filename });
+        controller.signal.throwIfAborted();
+        disk = await handle.createWritable();
+      }
+      const { exportMovie } = await import("./movieExport");
+      const { blob, missing } = await exportMovie(
+        pages,
+        options,
+        ratio,
+        background,
+        track,
+        controller.signal,
+        report,
+        disk,
+      );
+      controller.signal.throwIfAborted();
+      if (disk) {
+        await disk.close();
+        disk = undefined;
+      }
+      if (blob) {
+        const a = document.createElement("a");
+        a.download = filename;
+        a.href = URL.createObjectURL(blob);
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      }
+      report(
+        missing
+          ? "Saved with " + missing + " missing images shown as titles."
+          : direct
+            ? "Video saved."
+            : "Video ready. Check your downloads.",
+      );
+    } catch (e) {
+      report(
+        controller.signal.aborted ||
+          (e instanceof DOMException && e.name === "AbortError")
+          ? "Export cancelled."
+          : e instanceof Error
+            ? e.message
+            : "Video export failed.",
+      );
+    } finally {
+      await disk?.abort().catch(() => {});
+      active.current = null;
+      work(null);
+    }
+  }
   return (
     <dialog
       className="movie"
@@ -629,8 +687,39 @@ export function Movie({
           </p>
         </fieldset>
       </div>
+      {picker && (
+        <label className="direct-save">
+          <input
+            type="checkbox"
+            checked={direct}
+            disabled={!!busy}
+            onChange={(e) => saveDirect(e.target.checked)}
+          />
+          Save directly to disk to use less memory on long videos
+        </label>
+      )}
       <div className="movie-footer">
         <div role="status">{status}</div>
+        <div className="actions">
+          <small>WebM · Rendered on this device</small>
+          {busy === "export" ? (
+            <button
+              title="Stop rendering"
+              onClick={() => active.current?.abort()}
+            >
+              Cancel export
+            </button>
+          ) : (
+            <button
+              className="export"
+              disabled={!!busy || !total}
+              onClick={save}
+              title="Export all scenes as one WebM video"
+            >
+              Export movie
+            </button>
+          )}
+        </div>
       </div>
     </dialog>
   );
