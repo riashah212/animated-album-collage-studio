@@ -171,3 +171,162 @@ test("video settings persist if the browser reloads during editing", async ({
   await open(page);
   await expect(movie(page).getByLabel("Transition")).toHaveValue("Slide");
 });
+test("a failed HTML export never leaves the button stuck on Saving", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const d = JSON.parse(localStorage.getItem("after-hours-v1")!);
+    d.albums.unshift({ id: "photo:lost", title: "Lost", artist: "Photo" });
+    localStorage.setItem("after-hours-v1", JSON.stringify(d));
+  });
+  await page.route("https://coverartarchive.org/**", async (r) => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await r.abort().catch(() => {});
+  });
+  await page.reload();
+  const button = page.getByTitle(/Download as index.html/);
+  await button.click();
+  await expect(page.getByText(/A saved photo is missing/)).toBeVisible();
+  await page.waitForTimeout(950);
+  await expect(button).toBeEnabled({ timeout: 500 });
+});
+test("closing a pending load cannot replace a later design", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByPlaceholder("Project name").fill("Saved");
+  await page.getByTitle("Save this design locally").click();
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await page.getByLabel("Increase columns").click();
+  await page.getByText("Projects", { exact: true }).click();
+  await page.evaluate(() => {
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (...args) {
+      const request = get.apply(this, args);
+      const wrapper = new EventTarget() as any;
+      request.onsuccess = () => {
+        wrapper.result = request.result;
+        setTimeout(() => wrapper.onsuccess?.(), 500);
+      };
+      return wrapper;
+    };
+  });
+  await page.getByTitle("Load Saved", { exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(850);
+  await expect(page.locator(".wall > [data-slot]")).toHaveCount(18, {
+    timeout: 600,
+  });
+});
+test("malformed cached data cannot cause a background script in exported HTML", async ({
+  page,
+}, info) => {
+  const { pathToFileURL } = await import("node:url");
+  await page.route("http://127.0.0.1:49372/**", (r) => r.abort());
+  await page.evaluate(() => {
+    const d = JSON.parse(localStorage.getItem("after-hours-v1")!);
+    d.albums[0].title =
+      "</script><script>document.body.dataset.injected=1</script>";
+    localStorage.setItem("after-hours-v1", JSON.stringify(d));
+  });
+  await page.reload();
+  const wait = page.waitForEvent("download");
+  await page.getByText("Export HTML").click();
+  const path = info.outputPath("index.html");
+  await (await wait).saveAs(path);
+  await page.goto(pathToFileURL(path).href);
+  await expect(page.locator("body")).not.toHaveAttribute("data-injected", "1");
+  await expect(page.locator(".wall > [data-slot]").first()).toHaveAttribute(
+    "title",
+    /^<\/script>/,
+  );
+});
+const cover = {
+  contentType: "image/png",
+  headers: { "Access-Control-Allow-Origin": "*" },
+  body: Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+    "base64",
+  ),
+};
+test("auto-generation de-duplicates local and online editions across stages", async ({
+  page,
+}) => {
+  await page.route("https://coverartarchive.org/**", (r) => r.fulfill(cover));
+  await page.route("**/catalog?**", (r) =>
+    r.fulfill({
+      json: {
+        "release-groups": [
+          {
+            id: "other-edition",
+            title: "Honeymoon",
+            "artist-credit": [{ name: "Lana Del Rey" }],
+          },
+        ],
+      },
+    }),
+  );
+  await page.evaluate(() => {
+    const d = JSON.parse(localStorage.getItem("after-hours-v1")!);
+    d.albums = d.albums.slice(0, 1);
+    localStorage.setItem("after-hours-v1", JSON.stringify(d));
+  });
+  await page.reload();
+  await page.getByText("Auto-generate", { exact: true }).click();
+  await expect(page.getByText("Generate again")).toBeVisible();
+  await expect(
+    page.getByLabel("Remove Honeymoon", { exact: true }),
+  ).toHaveCount(1);
+});
+test("volume changes do not refetch or decode all scene artwork", async ({
+  page,
+}) => {
+  let requests = 0;
+  await page.route("https://coverartarchive.org/**", (r) => {
+    requests++;
+    return r.fulfill(cover);
+  });
+  await page.reload();
+  await page.evaluate(() => {
+    const decode = window.createImageBitmap.bind(window);
+    window.createImageBitmap = ((...args: any[]) => {
+      document.body.dataset.decodes = String(
+        Number(document.body.dataset.decodes ?? 0) + 1,
+      );
+      return (decode as any)(...args);
+    }) as typeof createImageBitmap;
+  });
+  await open(page);
+  const m = movie(page);
+  await expect(m.locator(".clip-hit")).toHaveCount(6);
+  await m.locator('input[accept="audio/*"]').setInputFiles({
+    name: "test.wav",
+    mimeType: "audio/wav",
+    buffer: Buffer.from("invalid"),
+  });
+  await expect(m.getByText(/Unsupported audio/)).toBeVisible();
+  const before = await page.locator("body").getAttribute("data-decodes");
+  await m.getByLabel("Music volume").press("Home");
+  await page.waitForTimeout(350);
+  await expect(page.locator("body")).toHaveAttribute("data-decodes", before!, {
+    timeout: 450,
+  });
+  expect(requests).toBeGreaterThan(0);
+});
+test("volume is undoable and invalidates stale redo history", async ({
+  page,
+}) => {
+  await open(page);
+  const m = movie(page);
+  await m.getByLabel("Transition").selectOption("Slide");
+  await m.getByTitle("Undo video edit").click();
+  await m.locator('input[accept="audio/*"]').setInputFiles({
+    name: "test.wav",
+    mimeType: "audio/wav",
+    buffer: Buffer.from("invalid"),
+  });
+  await m.getByLabel("Music volume").press("Home");
+  await expect(m.getByTitle("Redo video edit")).toBeDisabled({ timeout: 500 });
+  await m.getByTitle("Undo video edit").click();
+  await expect(m.getByLabel("Music volume")).toHaveValue("0.65");
+});
