@@ -330,3 +330,127 @@ test("volume is undoable and invalidates stale redo history", async ({
   await m.getByTitle("Undo video edit").click();
   await expect(m.getByLabel("Music volume")).toHaveValue("0.65");
 });
+test("missing photo references do not trigger requests for the editor document", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const d = JSON.parse(localStorage.getItem("after-hours-v1")!);
+    d.albums = [{ id: "photo:gone", artist: "Photo", title: "Missing" }];
+    localStorage.setItem("after-hours-v1", JSON.stringify(d));
+  });
+  await page.reload();
+  let requests = 0;
+  await page.route("http://localhost:4173/", (r) => {
+    requests++;
+    return r.abort();
+  });
+  await open(page);
+  await expect(movie(page).locator(".clip-hit")).toHaveCount(1);
+  expect(requests).toBe(0);
+});
+test("one damaged IndexedDB entry doesn't hide all other photos", async ({
+  page,
+}) => {
+  const buffer = await page.locator("h1").screenshot();
+  await page.locator("input[type=file]").setInputFiles(
+    ["first", "second"].map((title) => ({
+      name: title + ".png",
+      buffer,
+      mimeType: "image/png",
+    })),
+  );
+  await page.getByText("Use only these photos").click();
+  await expect(page.locator(".list .row")).toHaveCount(2);
+  await page.evaluate(async () => {
+    const id = JSON.parse(localStorage.getItem("after-hours-v1")!).albums[0].id;
+    const req = indexedDB.open("keyval-store");
+    await new Promise<void>((resolve, reject) => {
+      req.onsuccess = () => {
+        const tx = req.result.transaction("keyval", "readwrite");
+        tx.objectStore("keyval").put("broken", id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = reject;
+      };
+    });
+  });
+  await page.reload();
+  await expect(page.locator('.wall [data-slot="1"] img')).toHaveAttribute(
+    "src",
+    /^blob:/,
+  );
+  await expect(page.locator('.wall [data-slot="0"]')).toHaveAttribute(
+    "data-unavailable",
+    "true",
+  );
+});
+test("a long search within the input limit fits the catalog proxy", async ({
+  page,
+}) => {
+  const q =
+    "here is a rather long album name with a lot of extra words to find in the artist and album fields";
+  let length = 0;
+  await page.route("**/catalog?**", (r) => {
+    const query = new URL(r.request().url()).searchParams.get("query")!;
+    length = query.length;
+    return length > 512
+      ? r.fulfill({ status: 400 })
+      : r.fulfill({
+          json: {
+            "release-groups": [
+              {
+                id: "found",
+                title: "Found release",
+                "artist-credit": [{ name: "Artist" }],
+              },
+            ],
+          },
+        });
+  });
+  await page.getByPlaceholder("Search artists or albums").fill(q);
+  await expect.poll(() => length).toBeGreaterThan(0);
+  expect(length).toBeLessThanOrEqual(512);
+  await expect(page.getByLabel("Add Found release")).toBeVisible();
+});
+test("movie tiles follow the zoomed preview instead of stale unzoomed bounds", async ({
+  page,
+}) => {
+  await open(page);
+  const m = movie(page);
+  await m.getByText("Canvas, layout & motion").click();
+  await m.getByLabel("Scene motion").selectOption("zoom");
+  await m.getByLabel("Video timeline").fill("3.8");
+  await expect
+    .poll(() =>
+      m
+        .locator(".clip-hit")
+        .first()
+        .evaluate(
+          (el) =>
+            el.getBoundingClientRect().left -
+            el.parentElement!.getBoundingClientRect().left,
+        ),
+    )
+    .toBeLessThan(-4);
+});
+test("save waits for project names before offering an overwrite", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const get = IDBObjectStore.prototype.getAllKeys;
+    IDBObjectStore.prototype.getAllKeys = function (...args) {
+      const req = get.apply(this, args);
+      const wrapper = new EventTarget() as any;
+      req.onsuccess = () => {
+        wrapper.result = ["My design"];
+        setTimeout(() => wrapper.onsuccess?.(), 700);
+      };
+      return wrapper;
+    };
+  });
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByPlaceholder("Project name").fill("My design");
+  const submit = page.getByTitle("Save this design locally");
+  expect(await submit.isDisabled()).toBe(true);
+  await expect(submit).toHaveText("Overwrite saved project");
+  await expect(submit).toBeEnabled();
+});
