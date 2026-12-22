@@ -454,3 +454,28 @@ test("save waits for project names before offering an overwrite", async ({
   await expect(submit).toHaveText("Overwrite saved project");
   await expect(submit).toBeEnabled();
 });
+test("crop editor falls back to the visible thumbnail and reports missing artwork", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.route("**/front-250", (r) =>
+    r.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="250" height="250"/>',
+    }),
+  );
+  await edit(page);
+  await page.locator("[data-slot]").first().press("Enter");
+  await expect(page.locator(".crop img")).toHaveJSProperty(
+    "naturalWidth",
+    250,
+    { timeout: 2500 },
+  );
+  await page.keyboard.press("Escape");
+  await page.route("**/front-250", (r) => r.abort());
+  // Start a new document so the grid cannot reuse the successful thumbnail.
+  await page.reload();
+  await edit(page);
+  await page.locator("[data-slot]").nth(1).press("Enter");
+  await expect(page.locator(".crop")).toContainText("Preview unavailable");
+});

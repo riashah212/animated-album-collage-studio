@@ -1,5 +1,5 @@
 import { axes, framing } from "./geometry";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { art, type Album } from "./wall";
 
 const clamp = (n: number) => Math.max(0, Math.min(100, n));
@@ -12,6 +12,12 @@ export function Framing({
   ratio: number;
   change: (a: Album) => void;
 }) {
+  const large = art(image, 500);
+  const thumbnail = art(image, 250);
+  const [failed, setFailed] = useState("");
+  const source = failed === large ? thumbnail : large;
+  const [loaded, setLoaded] = useState("");
+  const unavailable = !source || failed === thumbnail;
   const drag = useRef<{
     x: number;
     y: number;
@@ -89,7 +95,25 @@ export function Framing({
         }}
         onLostPointerCapture={() => (drag.current = null)}
       >
-        <img src={art(image, 500)} alt={image.title} draggable={false} style={framing(image)} />
+        {(unavailable || loaded !== source) && (
+          <span
+            className="absolute inset-0 grid place-items-center text-center text-sm text-white"
+            role="status"
+          >
+            {unavailable ? "Preview unavailable" : "Loading preview…"}
+          </span>
+        )}
+        {!unavailable && (
+          <img
+            key={source}
+            src={source}
+            onLoad={() => setLoaded(source)}
+            onError={() => setFailed(source)}
+            alt={image.title}
+            draggable={false}
+            style={framing(image)}
+          />
+        )}
       </div>
       <p>Drag to reposition. Zoom in for more room to move.</p>
       <div className="flex items-center gap-3">
