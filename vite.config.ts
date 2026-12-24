@@ -3,8 +3,25 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Connect } from "vite";
 import tailwind from "@tailwindcss/vite";
 
+// Never forward credentials, query strings, or non-GitHub remote addresses.
+function githubContact() {
+  const configured = process.env.MUSICBRAINZ_GITHUB_URL;
+  if (configured) {
+    if (
+      !/^https:\/\/github\.com\/[a-z0-9-]+(?:\/[a-z0-9_.-]+)?\/?$/i.test(
+        configured,
+      )
+    )
+      throw new Error(
+        "MUSICBRAINZ_GITHUB_URL must be a public GitHub profile or repository URL",
+      );
+    return configured;
+  }
+  return "https://github.com/riashah212";
+}
+
 function catalog(server: { middlewares: Connect.Server }) {
-  const userAgent = `AnimatedAlbumCollageStudio/${pkg.version} (https://github.com/riashah212)`;
+  const userAgent = `AnimatedAlbumCollageStudio/${pkg.version} (${githubContact()})`;
   let available = 0;
   const cache = new Map<string, string>();
   server.middlewares.use("/catalog", async (req, res) => {
