@@ -28,7 +28,8 @@ export function windowsCommand(command, execute = run) {
       "-Command",
       "$ErrorActionPreference='Stop'; " + command,
     ],
-    options,
+    // Cold Windows PowerShell starts can exceed three seconds.
+    { ...options, timeout: 15000 },
   );
 }
 
