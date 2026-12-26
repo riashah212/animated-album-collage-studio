@@ -10,6 +10,12 @@ test.beforeEach(async ({ page }) => {
   await page.route("https://coverartarchive.org/**", (r) => r.abort());
   await page.route("**/catalog?**", (r) => r.abort());
   await page.goto("/");
+  // The initial save runs in a React effect, after navigation can finish.
+  await expect
+    .poll(async () => (await stored(page))?.albums?.length ?? 0, {
+      message: "Wait for the initial album library to be saved",
+    })
+    .toBeGreaterThan(0);
 });
 test("opening and closing video without editing preserves wallpaper redo", async ({
   page,
