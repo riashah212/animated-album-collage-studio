@@ -1,3 +1,5 @@
+import { SpotifyHelper } from "./SpotifyHelper";
+import { desktopInstalled, resolveAlbum } from "./albumLinks";
 import { Movie } from "./Movie";
 import { restoreLibrary, Studio, useHistory, type Design } from "./Studio";
 import { Layout, Direction, Transform } from "./Extras";
@@ -212,9 +214,17 @@ function App({ initial }: { initial: ReturnType<typeof restore> }) {
         : { ...s, ...grid },
     [s, single, grid],
   );
+  const [missingLinks, reportMissing] = useState<Album[]>([]);
+  const [desktop, setDesktop] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (s.spotify) void desktopInstalled().then(setDesktop);
+  }, [s.spotify]);
+  const needsLink = albums.filter(
+    (a) => !a.spotifyId && missingLinks.some((m) => m.id === a.id),
+  );
   async function save() {
     try {
-      notify(await download(albums, display, setProgress));
+      notify(await download(albums, display, setProgress, reportMissing));
     } catch (error) {
       notify(
         error instanceof Error && error.message === "Photo unavailable"
@@ -234,8 +244,34 @@ function App({ initial }: { initial: ReturnType<typeof restore> }) {
         albums.map(prepare),
         display,
         wall.current!.dataset.paused === "true",
+        undefined,
+        undefined,
+        desktop,
+        async (index) => {
+          const album = albums[index];
+          const tab =
+            desktop === false ? window.open("about:blank", "_blank") : null;
+          if (tab) tab.opener = null;
+          notify("Checking Spotify link…");
+          const id = await resolveAlbum(album);
+          if (!id) {
+            tab?.close();
+            reportMissing((list) => [
+              ...list.filter((a) => a.id !== album.id),
+              album,
+            ]);
+            notify("No Spotify album link found. Add one in Edit.");
+            return;
+          }
+          notify("");
+          if (desktop === false) {
+            if (tab)
+              tab.location.replace("https://open.spotify.com/album/" + id);
+            else notify("Allow pop-ups to open the Spotify web player.");
+          } else location.assign("spotify:album:" + id);
+        },
       ),
-    [albums, display, editing, full, retryArt],
+    [albums, display, editing, full, retryArt, desktop],
   );
   useEffect(() => {
     wall.current!.dispatchEvent(new Event("playback"));
@@ -340,7 +376,9 @@ function App({ initial }: { initial: ReturnType<typeof restore> }) {
   });
   const latest = useRef({ albums, s });
   latest.current = { albums, s };
+  const [imports, setImports] = useState(0);
   async function dropFiles(files: File[], at: number) {
+    setImports((n) => n + 1);
     try {
       const photos = await importPhotos(files);
       if (latest.current.albums !== albums || latest.current.s !== s) {
@@ -364,6 +402,8 @@ function App({ initial }: { initial: ReturnType<typeof restore> }) {
       set({ ...s, layout });
     } catch {
       notify("Choose a readable photo or GIF.", 4000);
+    } finally {
+      setImports((n) => n - 1);
     }
   }
   function openImage(e: React.MouseEvent | React.KeyboardEvent) {
@@ -512,13 +552,25 @@ function App({ initial }: { initial: ReturnType<typeof restore> }) {
           <div className="download-actions">
             <Media albums={albums} settings={display} target={target} />
             <button
-              title="Download as index.html for Plash. If your browser adds a number, rename the file to index.html before importing."
+              aria-describedby="wallpaper-description"
+              title="Download as index.html for Plash or Lively. Remove any number added by your browser."
               className="export flex items-center gap-2"
               disabled={!albums.length || !!progress}
               onClick={save}
             >
-              <Download size={17} />
-              {progress || "Export HTML"}
+              {progress ? (
+                <span className="spinner" aria-hidden="true" />
+              ) : (
+                <Download size={17} />
+              )}
+              {progress || (
+                <span>
+                  Export HTML
+                  <small id="wallpaper-description" aria-hidden="true">
+                    Interactive wallpaper
+                  </small>
+                </span>
+              )}
             </button>
           </div>
           <Theme />
@@ -529,12 +581,15 @@ function App({ initial }: { initial: ReturnType<typeof restore> }) {
           Auto-save is unavailable. Export your work before closing this tab.
         </p>
       )}
-      {message && (
+      {(imports > 0 || message) && (
         <div
           role="status"
           className="fixed bottom-5 left-1/2 z-10 -translate-x-1/2 rounded-xl bg-pink-100 px-5 py-3 text-stone-900 shadow-lg"
         >
-          {message}
+          {(imports > 0 || message === "Checking Spotify link…") && (
+            <span className="spinner" aria-hidden="true" />
+          )}
+          {imports ? "Importing images…" : message}
         </div>
       )}
       <nav className="mobile-jumps" aria-label="Jump to editor section">
@@ -723,15 +778,33 @@ function App({ initial }: { initial: ReturnType<typeof restore> }) {
             <div className="preview-info">
               <p className="hint flex gap-2 items-center">
                 <MousePointer2 size={14} />
-                {editing
-                  ? "Drag to move · Shift-click to select · Right-click to edit"
-                  : reduced &&
-                      paused &&
-                      s.effect !== "Still" &&
-                      albums.length > 1
-                    ? "Reduced motion is on. Press Play to animate this preview."
-                    : "Choose Edit to move, crop or replace images."}
+                {!albums.length
+                  ? "Search the library or add photos to get started."
+                  : editing
+                    ? "Drag to move · Click to edit · Shift-click to select several"
+                    : reduced &&
+                        paused &&
+                        s.effect !== "Still" &&
+                        albums.length > 1
+                      ? "Reduced motion is on. Press Play to animate this preview."
+                      : albums.length > capacity
+                        ? s.effect === "Still"
+                          ? `Showing ${capacity} of ${albums.length}. Choose an animation to cycle through the rest.`
+                          : `${capacity} of ${albums.length} visible. The rest rotate in during playback.`
+                        : "Choose Edit to move, crop or replace images."}
               </p>
+              {albums.some((a) => !isPhoto(a)) && !full && (
+                <a
+                  className="spotify-jump"
+                  href="#spotify-links"
+                  title="Choose how albums open in your exported wallpaper"
+                >
+                  {s.spotify && needsLink.length
+                    ? "Fix missing Spotify links"
+                    : "Spotify settings"}{" "}
+                  ↓
+                </a>
+              )}
               <small>
                 {target.width} × {target.height} ·{" "}
                 {single
@@ -1018,16 +1091,39 @@ function App({ initial }: { initial: ReturnType<typeof restore> }) {
                 exported wallpaper.
               </p>
             )}
-            <div className="spotify-control">
+            <div className="spotify-control" id="spotify-links" tabIndex={-1}>
               <div>
                 <strong>
                   <MousePointer2 />
                   Double-click albums to open Spotify
                 </strong>
                 <p id="spotify-help">
-                  In Plash, turn on Browsing Mode to use double-click links.
-                  Photo links work independently.
+                  {s.spotify
+                    ? "In Plash, enable Browsing Mode and external links. In Lively, enable mouse input."
+                    : "Album links are off. Custom photo links still work."}
                 </p>
+                {s.spotify && <SpotifyHelper installed={desktop} />}
+                {s.spotify && needsLink.length > 0 && (
+                  <details open>
+                    <summary>
+                      Missing Spotify links ({needsLink.length})
+                    </summary>
+                    <p>
+                      Choose a cover to paste its album link, then export again.
+                      Until then these covers have no link.
+                    </p>
+                    {needsLink.map((a) => (
+                      <button
+                        key={a.id}
+                        className="block underline"
+                        title="Add a direct Spotify album link"
+                        onClick={() => select(a)}
+                      >
+                        {a.artist} — {a.title}
+                      </button>
+                    ))}
+                  </details>
+                )}
               </div>
               <button
                 role="switch"

@@ -228,6 +228,9 @@ export function Library({
           </div>
         ))}
         <p role="status">
+          {status.endsWith("…") && (
+            <span className="spinner" aria-hidden="true" />
+          )}
           {status ||
             (!rows.length
               ? q

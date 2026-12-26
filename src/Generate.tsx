@@ -112,6 +112,7 @@ export function Generate({
         )}
       </div>
       <p role="status">
+        {busy && <span className="spinner" aria-hidden="true" />}
         {progress ||
           current?.summary ||
           (albums.some((a) => !a.id.startsWith("photo:"))

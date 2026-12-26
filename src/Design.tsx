@@ -3,7 +3,7 @@ import { Replace } from "./Replace";
 import { Background } from "./Theme";
 import { Framing } from "./Framing";
 import { useEffect, useRef, useState } from "react";
-import { art, type Album, type Settings } from "./wall";
+import { art, spotifyAlbumId, type Album, type Settings } from "./wall";
 
 export function ImageEditor({
   movie = false,
@@ -31,6 +31,19 @@ export function ImageEditor({
   const dialog = useRef<HTMLDialogElement>(null);
   const [replacing, showReplace] = useState(!item.id);
   const [draft, edit] = useState(item);
+  const album = !movie && !item.id.startsWith("photo:");
+  const known = spotifyAlbumId({ ...item, spotifyId: undefined });
+  const [link, setLink] = useState(
+    album && item.spotifyId && spotifyAlbumId(item) === item.spotifyId
+      ? "https://open.spotify.com/album/" + item.spotifyId
+      : "",
+  );
+  const spotifyId = link
+    .trim()
+    .match(
+      /^(?:https:\/\/open\.spotify\.com\/(?:intl-[a-zA-Z-]+\/)?album\/|spotify:album:)([A-Za-z0-9]{22})\/?(?:[?#].*)?$/,
+    )?.[1];
+  const invalid = !!link.trim() && !spotifyId;
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -110,6 +123,35 @@ export function ImageEditor({
           {(draft.fit ?? sizing) !== "fit" && (
             <Framing image={draft} ratio={ratio} change={edit} />
           )}
+          {album && (
+            <details open={!known || !!item.spotifyId}>
+              <summary className="cursor-pointer text-sm">
+                {known || spotifyId
+                  ? "Spotify · Direct album"
+                  : "Spotify · Add album link"}
+              </summary>
+              <label className="block mt-2">
+                Spotify album link
+                <input
+                  className="block w-full"
+                  type="text"
+                  value={link}
+                  onChange={(e) => setLink(e.target.value)}
+                  aria-invalid={invalid}
+                  placeholder={
+                    known
+                      ? "https://open.spotify.com/album/" + known
+                      : "Paste Spotify album link"
+                  }
+                />
+              </label>
+              <p role={invalid ? "alert" : undefined}>
+                {invalid
+                  ? "Use an album link, not a track or playlist."
+                  : "In Spotify, open the album and choose Share → Copy album link. Clear to restore the default."}
+              </p>
+            </details>
+          )}
           <p>
             {movie
               ? "Changes affect only this video tile. Your original image stays unchanged."
@@ -133,7 +175,8 @@ export function ImageEditor({
             <button
               className="export"
               title="Apply framing to this image"
-              onClick={() => save(draft)}
+              disabled={invalid}
+              onClick={() => save(album ? { ...draft, spotifyId } : draft)}
             >
               Apply
             </button>

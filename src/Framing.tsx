@@ -100,6 +100,7 @@ export function Framing({
             className="absolute inset-0 grid place-items-center text-center text-sm text-white"
             role="status"
           >
+            {!unavailable && <span className="spinner" aria-hidden="true" />}
             {unavailable ? "Preview unavailable" : "Loading preview…"}
           </span>
         )}

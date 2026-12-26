@@ -159,7 +159,7 @@ export async function render(
       Array.from({ length: 8 }, async () => {
         while (next < assets.length && !signal.aborted) {
           const item = assets[next++];
-          const sources = item.uri
+          const sources = !item.id.startsWith("photo:")
             ? [500, 250].map((size) =>
                 item.src.replace(/front-\d+$/, "front-" + size),
               )
@@ -167,7 +167,7 @@ export async function render(
           for (const src of sources) {
             try {
               const img = new Image();
-              if (item.uri) {
+              if (!item.id.startsWith("photo:")) {
                 const url = URL.createObjectURL(
                   await fetchArtwork(src, signal),
                 );

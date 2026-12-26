@@ -61,6 +61,7 @@ export function Media({
   return (
     <>
       <button
+        aria-describedby="media-description"
         title="Download a still image, video or animated GIF"
         disabled={!albums.length}
         onClick={() => {
@@ -69,13 +70,18 @@ export function Media({
         }}
       >
         <FileDown />
-        Export media
+        <span>
+          Export media
+          <small id="media-description" aria-hidden="true">
+            Image, GIF or video
+          </small>
+        </span>
       </button>
       <dialog ref={ref} onCancel={() => controller.current?.abort()}>
         <h2>Export media</h2>
         <p>
           Still images use the starting layout. Animation recordings start from
-          the beginning.
+          the beginning. For a slideshow with music, use Video mode.
         </p>
         <div className="studio-tools">
           {["PNG", "JPG", "Video", "GIF"].map((f) => (
@@ -115,7 +121,12 @@ export function Media({
               ? "WebM or MP4, depending on browser · up to 1920 px"
               : "Target display size · up to 4096 px"}
         </p>
-        {status && <p role="status">{status}</p>}
+        {status && (
+          <p role="status">
+            {busy && <span className="spinner" aria-hidden="true" />}
+            {status}
+          </p>
+        )}
         <div className="actions">
           <button
             title="Close or cancel export"

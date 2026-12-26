@@ -846,3 +846,42 @@ test("offline generation keeps the existing grid and artwork can be retried", as
   await page.getByText("Retry artwork").click();
   await expect(page.locator(".wall img")).toHaveCount(15);
 });
+
+test("Plash without a helper opens HTTPS and never navigates to an unsupported scheme", async ({
+  page,
+}, info) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/spotify-installed", (r) => r.fulfill({ json: true }));
+  await page.route("https://coverartarchive.org/**", (r) => r.abort());
+  await page.route("http://127.0.0.1:49372/**", (r) => r.abort());
+  await page.goto("/");
+  const pending = page.waitForEvent("download");
+  await page.getByText("Export HTML").click();
+  const file = info.outputPath("index.html");
+  await (await pending).saveAs(file);
+  await page.goto(pathToFileURL(file).href);
+  await page.evaluate(() => {
+    document.documentElement.classList.add("plash-is-browsing-mode");
+    document.addEventListener(
+      "click",
+      (e) => {
+        if (e.target instanceof HTMLAnchorElement) {
+          e.preventDefault();
+          document.body.dataset.request = e.target.target + " " + e.target.href;
+        }
+      },
+      true,
+    );
+    window.open = (url) => {
+      document.body.dataset.request = String(url);
+      return null;
+    };
+  });
+  await page.locator(".wall [data-slot]").first().dblclick();
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-request",
+    "https://open.spotify.com/album/4vXt6IpMcSnqonljffWlMI",
+  );
+  await expect(page.locator('a[href^="spotify:"]')).toHaveCount(0);
+  expect(page.url()).toBe(pathToFileURL(file).href);
+});

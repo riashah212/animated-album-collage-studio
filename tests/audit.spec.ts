@@ -479,3 +479,189 @@ test("crop editor falls back to the visible thumbnail and reports missing artwor
   await page.locator("[data-slot]").nth(1).press("Enter");
   await expect(page.locator(".crop")).toContainText("Preview unavailable");
 });
+
+test("EVOLution and pasted Spotify links export direct albums instead of searches", async ({
+  page,
+}, info) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/spotify-installed", (r) => r.fulfill({ json: true }));
+  await page.route("http://127.0.0.1:49372/sign", (r) =>
+    r.fulfill({
+      json: JSON.parse(r.request().postData()!).map(
+        (uri: string) => "signed:" + uri,
+      ),
+    }),
+  );
+  await page.evaluate(() => {
+    const key = "after-hours-v1",
+      d = JSON.parse(localStorage.getItem(key)!);
+    Object.assign(d.albums[0], {
+      artist: "Sabrina Carpenter",
+      title: "EVOLution",
+    });
+    d.albums[1].title = "Unmapped edition";
+    localStorage.setItem(key, JSON.stringify(d));
+  });
+  await page.reload();
+  await edit(page);
+  const tiles = page.locator(".wall [data-slot]");
+  await tiles.nth(1).click();
+  const input = page.getByLabel("Spotify album link", { exact: true });
+  await input.fill("https://open.spotify.com/track/55huyEjfSVsk9nnmmKp5df", {
+    timeout: 2000,
+  });
+  const apply = page.getByRole("button", { name: "Apply", exact: true });
+  await expect(apply).toBeDisabled();
+  await input.fill(
+    "https://open.spotify.com/intl-de/album/55huyEjfSVsk9nnmmKp5df?si=abc",
+  );
+  await apply.click();
+  await page.reload();
+  const download = page.waitForEvent("download");
+  await page.getByText("Export HTML").click();
+  const file = info.outputPath("index.html");
+  await (await download).saveAs(file);
+  await page.goto((await import("node:url")).pathToFileURL(file).href);
+  await page.evaluate(() => {
+    document.documentElement.classList.add("plash-is-browsing-mode");
+    window.open = (url) => {
+      document.body.dataset.web = String(url);
+      return null;
+    };
+    window.fetch = async (url, init) => {
+      const { uri, signature } = JSON.parse(String(init?.body));
+      if (
+        String(url) === "http://127.0.0.1:49372/open" &&
+        signature === "signed:" + uri
+      )
+        document.body.dataset.uri = uri;
+      return new Response(null, { status: 502 });
+    };
+  });
+  for (const [i, id] of [
+    "7iOAJaGBmk67o337zaqt0R",
+    "55huyEjfSVsk9nnmmKp5df",
+  ].entries()) {
+    await tiles.nth(i).dblclick();
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-uri",
+      "spotify:album:" + id,
+    );
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-web",
+      "https://open.spotify.com/album/" + id,
+    );
+    await expect(page.locator("#spotify-fallback")).toHaveAttribute(
+      "href",
+      "https://open.spotify.com/album/" + id,
+    );
+  }
+});
+
+for (const installed of [true, false])
+  test(
+    "Plash uses direct album links with Spotify installed: " + installed,
+    async ({ page }, info) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.route("**/spotify-installed", (r) =>
+        r.fulfill({ json: installed }),
+      );
+      await page.route("http://127.0.0.1:49372/sign", (r) =>
+        r.fulfill({
+          json: JSON.parse(r.request().postData()!).map(
+            (uri: string) => "signed:" + uri,
+          ),
+        }),
+      );
+      await page.route("**/catalog?group=*", (r) =>
+        r.fulfill({
+          json: {
+            spotifyId: r.request().url().endsWith("0001")
+              ? "55huyEjfSVsk9nnmmKp5df"
+              : null,
+          },
+        }),
+      );
+      await page.evaluate(() => {
+        const key = "after-hours-v1",
+          d = JSON.parse(localStorage.getItem(key)!);
+        d.albums = [
+          { id: "goblin", artist: "Tyler, The Creator", title: "Goblin" },
+          {
+            id: "00000000-0000-0000-0000-000000000001",
+            artist: "Example",
+            title: "Album",
+          },
+          {
+            id: "00000000-0000-0000-0000-000000000002",
+            artist: "Example",
+            title: "Missing",
+          },
+        ];
+        localStorage.setItem(key, JSON.stringify(d));
+      });
+      await page.reload();
+      const pending = page.waitForEvent("download");
+      await page.getByText("Export HTML").click();
+      const file = info.outputPath("index.html");
+      await (await pending).saveAs(file);
+      await expect(page.getByText("Missing Spotify links (1)")).toBeVisible();
+      await page.goto((await import("node:url")).pathToFileURL(file).href);
+      await page.evaluate(() => {
+        document.documentElement.classList.add("plash-is-browsing-mode");
+        window.open = (url) => {
+          document.body.dataset.request = String(url);
+          return null;
+        };
+        window.fetch = async (url, init) => {
+          const { uri, signature } = JSON.parse(String(init?.body));
+          if (
+            String(url) === "http://127.0.0.1:49372/open" &&
+            signature === "signed:" + uri
+          )
+            document.body.dataset.request = uri;
+          return new Response(null, { status: 204 });
+        };
+      });
+      const tiles = page.locator(".wall [data-slot]");
+      for (const [i, id] of [
+        "5nozPsVrPay3O2qGOd1pZg",
+        "55huyEjfSVsk9nnmmKp5df",
+      ].entries()) {
+        await tiles.nth(i).dblclick();
+        await expect(page.locator("body")).toHaveAttribute(
+          "data-request",
+          (installed ? "spotify:album:" : "https://open.spotify.com/album/") +
+            id,
+        );
+      }
+      await expect(tiles.nth(2)).toHaveAttribute("data-linked", "false");
+      expect(await page.content()).not.toContain("spotify:search:");
+    },
+  );
+
+test("HTML export bounds slow Spotify lookups and shows a spinner until download", async ({
+  page,
+}) => {
+  await page.route("**/catalog?group=*", async (r) => {
+    await new Promise((resolve) => setTimeout(resolve, 12000));
+    await r.abort().catch(() => {});
+  });
+  await page.evaluate(() => {
+    const key = "after-hours-v1",
+      d = JSON.parse(localStorage.getItem(key)!);
+    d.albums = Array.from({ length: 20 }, (_, i) => ({
+      id: "00000000-0000-0000-0000-" + String(i).padStart(12, "0"),
+      title: "Unknown " + i,
+      artist: "Example",
+    }));
+    localStorage.setItem(key, JSON.stringify(d));
+  });
+  await page.reload();
+  const download = page.waitForEvent("download", { timeout: 9000 });
+  await page.getByText("Export HTML").click();
+  await expect(page.locator(".download-actions .spinner")).toBeVisible();
+  await download;
+  await expect(page.locator(".download-actions .spinner")).toHaveCount(0);
+  await expect(page.getByText("Missing Spotify links (20)")).toBeVisible();
+});

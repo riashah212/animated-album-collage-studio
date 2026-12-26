@@ -85,6 +85,7 @@ export function PhotoTools({
             disabled={busy}
             onClick={() => save(false)}
           >
+            {busy && <span className="spinner" aria-hidden="true" />}
             {busy
               ? "Importing…"
               : hasItems

@@ -699,7 +699,10 @@ export function Movie({
         </label>
       )}
       <div className="movie-footer">
-        <div role="status">{status}</div>
+        <div role="status">
+          {busy && <span className="spinner" aria-hidden="true" />}
+          {status}
+        </div>
         <div className="actions">
           <small>WebM · Rendered on this device</small>
           {busy === "export" ? (

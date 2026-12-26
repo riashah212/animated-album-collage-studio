@@ -14,6 +14,7 @@ export type Album = {
   coverSize?: 250 | 500;
   photo?: string;
   link?: string;
+  spotifyId?: string;
 };
 export const effects = [
   "Drifting rows",
@@ -118,6 +119,20 @@ export const art = (a: Album, size = a.coverSize ?? 250) =>
     ? a.photo || ""
     : "https://coverartarchive.org/release-group/" + a.id + "/front-" + size;
 const catalog: Record<string, Record<string, string>> = ids;
+export function spotifyAlbumId(a: Album) {
+  if (typeof a.spotifyId === "string" && /^[a-zA-Z0-9]{22}$/.test(a.spotifyId))
+    return a.spotifyId;
+  const candidate =
+    catalog[a.artist]?.[
+      a.title
+        .normalize("NFKD")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "")
+    ];
+  return typeof candidate === "string" && /^[a-zA-Z0-9]{22}$/.test(candidate)
+    ? candidate
+    : undefined;
+}
 export function prepare(a: Album) {
   const frames = { cover: framing(a), contain: framing(a, true) };
   if (a.id.startsWith("photo:"))
@@ -136,31 +151,13 @@ export function prepare(a: Album) {
       uri: "",
       web: a.link || "",
     };
-  const candidate =
-    catalog[a.artist]?.[
-      a.title
-        .normalize("NFKD")
-        .toLowerCase()
-        .replace(/[^a-z0-9]/g, "")
-    ];
-  const id =
-    typeof candidate === "string" && /^[a-zA-Z0-9]{22}$/.test(candidate)
-      ? candidate
-      : undefined;
-  // Replace isolated UTF-16 surrogates before building a Spotify search URI.
-  const search = id
-    ? ""
-    : encodeURIComponent(
-        (a.artist + " " + a.title).replace(/[\uD800-\uDFFF]/gu, "\uFFFD"),
-      );
+  const id = spotifyAlbumId(a);
   return {
     ...a,
     frames,
     src: art(a),
-    uri: id ? "spotify:album:" + id : "spotify:search:" + search,
-    web:
-      "https://open.spotify.com/" +
-      (id ? "album/" + id : "search/" + search + "/albums"),
+    uri: id ? "spotify:album:" + id : "",
+    web: id ? "https://open.spotify.com/album/" + id : "",
   };
 }
 // Self-contained: the exported page runs exactly the same scheduler as the preview.
@@ -171,6 +168,8 @@ export function mount(
   paused: boolean,
   signatures?: string[],
   clock?: ExportClock,
+  desktop?: boolean | null,
+  findLink?: (index: number) => void,
 ) {
   function animate(
     node: Element,
@@ -227,6 +226,7 @@ export function mount(
       return;
     }
     const a = albums[index % albums.length];
+    const album = !a.id.startsWith("photo:");
     box.dataset.album = String(index % albums.length);
     const img =
       box.querySelector<HTMLImageElement>(":scope > img") ?? new Image();
@@ -253,7 +253,7 @@ export function mount(
       if (disposed || img.parentElement !== box) return;
       if (
         !retried &&
-        a.uri &&
+        album &&
         a.src.startsWith("https://coverartarchive.org/")
       ) {
         retried = true;
@@ -268,7 +268,7 @@ export function mount(
       backdrop?.remove();
       img.remove();
     };
-    if (!a.src && !a.uri) {
+    if (!a.src && !album) {
       box.dataset.unavailable = "true";
       box.title = a.title + " — Photo unavailable";
     }
@@ -277,12 +277,18 @@ export function mount(
       box.append(img);
       if (img.complete && img.naturalWidth) showBackdrop();
     }
-    const enabled = a.uri ? s.spotify : /^https?:\/\//i.test(a.web);
+    const enabled = album
+      ? s.spotify && (!!a.uri || !!findLink)
+      : /^https?:\/\//i.test(a.web);
     box.dataset.linked = String(enabled);
     box.ondblclick =
       enabled && el.dataset.editing !== "true"
         ? () => {
-            if (!a.uri) {
+            if (album && !a.uri) {
+              findLink?.(index % albums.length);
+              return;
+            }
+            if (!a.uri || (album && desktop === false)) {
               window.open(a.web, "_blank", "noopener,noreferrer");
               return;
             }
@@ -290,30 +296,43 @@ export function mount(
               location.assign(a.uri);
               return;
             }
+            function offerWebPlayer() {
+              document.getElementById("spotify-fallback")?.remove();
+              const link = document.createElement("a");
+              link.id = "spotify-fallback";
+              link.href = a.web;
+              link.textContent = "Open web player";
+              link.target = "_blank";
+              link.rel = "noopener noreferrer";
+              link.style.cssText =
+                "position:fixed;z-index:2147483647;bottom:1rem;left:1rem;background:#fac1d1;color:#29191c;padding:12px;border-radius:20px;font:14px system-ui";
+              document.body.append(link);
+              link.onclick = () => {
+                setTimeout(() => link.remove(), 0);
+              };
+              setTimeout(() => link.remove(), 8000);
+            }
+            // Plash may open a child WebView even for target=_blank.
+            // Only the signed companion can safely send a custom URI to macOS.
             const signature = signatures[index % albums.length];
             if (!signature) {
-              window.open(a.web, "_blank", "noopener");
+              window.open(a.web, "_blank", "noopener,noreferrer");
               return;
             }
             fetch("http://127.0.0.1:49372/open", {
               method: "POST",
               body: JSON.stringify({ uri: a.uri, signature }),
               credentials: "omit",
-              signal: AbortSignal.timeout(2500),
+              signal: AbortSignal.timeout(7000),
             })
               .then((r) => {
                 if (!r.ok) throw Error();
               })
               .catch(() => {
-                const link = document.createElement("a");
-                link.href = a.web;
-                link.textContent = "Open in Spotify ↗";
-                link.target = "_blank";
-                link.rel = "noopener";
-                link.style.cssText =
-                  "position:fixed;bottom:1rem;left:1rem;background:#fac1d1;color:#29191c;padding:12px;border-radius:20px;font:14px system-ui";
-                document.body.append(link);
-                setTimeout(() => link.remove(), 8000);
+                // Asynchronous popups can be blocked by a wallpaper host.
+                const tab = window.open(a.web, "_blank");
+                if (tab) tab.opener = null;
+                else offerWebPlayer();
               });
           }
         : null;

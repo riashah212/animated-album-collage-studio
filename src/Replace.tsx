@@ -241,6 +241,9 @@ export function Replace({
         ))}
       </div>
       <p role="status">
+        {(busy || status.endsWith("…")) && (
+          <span className="spinner" aria-hidden="true" />
+        )}
         {status ||
           (!pool.size
             ? term

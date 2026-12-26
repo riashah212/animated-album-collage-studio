@@ -102,12 +102,14 @@ export function Studio({
     [names, list] = useState<string[]>([]),
     [name, rename] = useState(""),
     [error, report] = useState("");
+  const [operation, setOperation] = useState("");
   const [checking, checkNames] = useState(false);
   const request = useRef(0);
   const current = (id: number) =>
     request.current === id && dialog.current?.open;
   async function show(next: string) {
     const id = ++request.current;
+    setOperation("");
     open(next);
     report("");
     dialog.current?.showModal();
@@ -202,8 +204,17 @@ export function Studio({
         }}
       >
         <h2>{mode}</h2>
+        {operation && (
+          <p role="status">
+            <span className="spinner" aria-hidden="true" />
+            {operation}
+          </p>
+        )}
         {checking && mode !== "Clear all?" && (
-          <p role="status">Checking saved projects…</p>
+          <p role="status">
+            <span className="spinner" aria-hidden="true" />
+            Checking saved projects…
+          </p>
         )}
         {mode === "Clear all?" && (
           <>
@@ -230,6 +241,7 @@ export function Studio({
               const key = name.trim();
               if (!key || checking) return;
               const id = ++request.current;
+              setOperation("Saving project…");
               try {
                 await store(
                   key,
@@ -242,10 +254,14 @@ export function Studio({
               } catch {
                 if (current(id))
                   report("Could not save. Check available storage.");
+              } finally {
+                if (current(id)) setOperation("");
               }
             }}
           >
-            <p>Saved in this browser on this device.</p>
+            <p>
+              Saved in this browser. To update your wallpaper, export it again.
+            </p>
             <input
               type="text"
               className="replace-search"
@@ -275,6 +291,7 @@ export function Studio({
                   title={"Load " + key}
                   onClick={async () => {
                     const id = ++request.current;
+                    setOperation("Loading project…");
                     try {
                       const d = await get<Design>(key, projects);
                       if (!current(id)) return;
@@ -292,6 +309,8 @@ export function Studio({
                       close();
                     } catch {
                       if (current(id)) report("Could not load this project.");
+                    } finally {
+                      if (current(id)) setOperation("");
                     }
                   }}
                 >
@@ -302,12 +321,15 @@ export function Studio({
                   onClick={async () => {
                     if (confirm("Delete saved project “" + key + "”?")) {
                       const id = ++request.current;
+                      setOperation("Deleting project…");
                       try {
                         await del(key, projects);
                       } catch {
                         if (current(id))
                           report("Could not delete this project.");
                         return;
+                      } finally {
+                        if (current(id)) setOperation("");
                       }
                       if (!dialog.current?.open) return;
                       if (name === key) rename("");
