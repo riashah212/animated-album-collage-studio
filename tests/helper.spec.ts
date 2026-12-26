@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { openAlbum } from "../scripts/desktop.mjs";
+import { installed, openAlbum } from "../scripts/desktop.mjs";
 import { loginPlist, shortcutCommand } from "../scripts/helperManager.mjs";
 
 test("login setup quotes paths and dispatches only album URIs", () => {
@@ -224,4 +224,22 @@ test("mobile export labels and Spotify settings reflect the actual destination",
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
   );
+});
+
+test("Windows detects Spotify without requiring the AppX PowerShell module", async () => {
+  for (const found of [true, false]) {
+    const execute = async (_file: string, args: string[]) => {
+      const command = args.at(-1)!;
+      if (command.includes("Get-AppxPackage")) throw Error("AppX unavailable");
+      expect(command).toContain("HKEY_CLASSES_ROOT");
+      expect(command).toContain("SpotifyAB.SpotifyMusic_");
+      return { stdout: found ? "True\r\n" : "False\r\n" };
+    };
+    expect(await installed("win32", execute)).toBe(found);
+  }
+  expect(
+    await installed("win32", async () => {
+      throw Error("timeout");
+    }),
+  ).toBeNull();
 });

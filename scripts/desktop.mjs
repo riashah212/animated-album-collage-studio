@@ -32,10 +32,10 @@ export function windowsCommand(command, execute = run) {
   );
 }
 
-export async function installed() {
+export async function installed(platform = process.platform, execute = run) {
   try {
-    if (process.platform === "darwin") {
-      const { stdout } = await run(
+    if (platform === "darwin") {
+      const { stdout } = await execute(
         "/usr/bin/osascript",
         [
           "-l",
@@ -47,13 +47,22 @@ export async function installed() {
       );
       return stdout.trim() === "true";
     }
-    if (process.platform === "win32") {
+    if (platform === "win32") {
+      // Check classic and per-user Store registrations without loading AppX.
       const { stdout } = await windowsCommand(
-        `(Test-Path 'Registry::HKEY_CLASSES_ROOT\\spotify\\shell\\open\\command') -or ($null -ne (Get-AppxPackage -Name SpotifyAB.SpotifyMusic))`,
+        String.raw`
+          $classic = Test-Path -LiteralPath 'Registry::HKEY_CLASSES_ROOT\spotify\shell\open\command'
+          $packages = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages'
+          $classic -or (Test-Path -Path "$packages\SpotifyAB.SpotifyMusic_*")
+        `,
+        execute,
       );
-      return stdout.trim().toLowerCase() === "true";
+      const result = stdout.trim().toLowerCase();
+      if (result === "true" || result === "false") return result === "true";
+      throw Error("Unexpected Windows Spotify detection output");
     }
-  } catch {
+  } catch (error) {
+    if (process.env.CI) console.warn("Spotify detection failed:", error);
     /* An unavailable system query is not proof of absence. */
   }
   return null;
