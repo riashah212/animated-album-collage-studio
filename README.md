@@ -1,5 +1,7 @@
 # Animated Album Collage Studio
 
+[![CI](https://github.com/riashah212/animated-album-collage-studio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/riashah212/animated-album-collage-studio/actions/workflows/ci.yml)
+
 Build animated wallpapers from album covers, photos and GIFs. Export an interactive HTML grid with Spotify links, or turn a photo collection into a video with music.
 
 ## Quick start
@@ -63,7 +65,7 @@ npx playwright install chromium  # First run or after a Playwright upgrade
 npm test                         # Test the editor and exported wallpapers
 ```
 
-Run the [Windows workflow](.github/workflows/windows.yml) manually in GitHub Actions to also check helper startup and the login shortcut.
+[CI](.github/workflows/ci.yml) builds the app and runs Playwright on every push and pull request using Edge on Windows and Chrome on macOS and Linux. The Windows job also tests helper startup and the login shortcut, not the full Lively and Spotify setup.
 
 ### MusicBrainz configuration
 
