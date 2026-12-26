@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type Bounds,
   moviePainter,
@@ -58,7 +58,8 @@ export function Movie({
         : snapshot(doc, albums),
     [doc, albums],
   );
-  useEffect(() => onDraft(draft), [draft, onDraft]);
+  // Publish edits before a reload can interrupt the parent’s save.
+  useLayoutEffect(() => onDraft(draft), [draft, onDraft]);
   const { timeline, options, source } = doc;
   // Soundtrack adjustments must not invalidate decoded scene images.
   const visual = useMemo(
