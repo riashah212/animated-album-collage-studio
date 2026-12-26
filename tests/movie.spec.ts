@@ -206,7 +206,13 @@ test("video scene editing, group moves, undo, restore and independent wallpaper"
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.route("https://coverartarchive.org/**", (r) => r.abort());
+  // The crop preview removes failed images. Supply artwork for transform checks.
+  await page.route("https://coverartarchive.org/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="40" height="80" fill="pink"/></svg>',
+    }),
+  );
   await page.goto("/");
   const video = page.getByRole("button", { name: "Video mode" });
   await video.click();
