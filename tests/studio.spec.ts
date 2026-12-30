@@ -149,8 +149,21 @@ for (const effect of [
                 node.getAnimations().length ? [i] : [],
               ),
             );
-        await expect.poll(async () => (await moving()).length).toBe(batch);
-        const first = await moving();
+        // Keep the matching frame: the animation can end before another read.
+        const waitForBatch = async (previous?: number) => {
+          let slots: number[] = [];
+          await expect
+            .poll(
+              async () => {
+                slots = await moving();
+                return slots.length === batch && slots[0] !== previous;
+              },
+              { intervals: [50, 100, 150] },
+            )
+            .toBeTruthy();
+          return slots;
+        };
+        const first = await waitForBatch();
         if (batch === 5) expect(first).toEqual([0, 1, 2, 3, 4]);
         if (batch === 3) expect(first).toEqual([0, 5, 10]);
         await expect
@@ -159,13 +172,7 @@ for (const effect of [
               (await covers()).filter((v, i) => v !== start[i]).length,
           )
           .toBe(batch);
-        await expect
-          .poll(async () => {
-            const active = await moving();
-            return active.length === batch && active[0] !== first[0];
-          })
-          .toBeTruthy();
-        const second = await moving();
+        const second = await waitForBatch(first[0]);
         if (batch === 5) expect(second).toEqual([5, 6, 7, 8, 9]);
         if (batch === 3) expect(second).toEqual([1, 6, 11]);
         if (batch === 1) {
