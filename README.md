@@ -60,9 +60,9 @@ React, TypeScript, Vite and Tailwind CSS. The Vite server handles live MusicBrai
 ### Tests
 
 ```sh
-npm run build                    # Type-check and build the app for Playwright
-npx playwright install chromium  # First run or after a Playwright upgrade
-npm test                         # Test the editor and exported wallpapers
+npm run build # Type-check and build the app for Playwright
+npx playwright install chromium # First run or after a Playwright upgrade
+npm test # Test the editor and exported wallpapers
 ```
 
 [CI](.github/workflows/ci.yml) builds the app and runs Playwright on every push and pull request using Edge on Windows and Chrome on macOS and Linux. The Windows job also tests helper startup and the login shortcut, not the full Lively and Spotify setup.
